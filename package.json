@@ -1,0 +1,22 @@
+{
+  "name": "linkstar-office",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "typecheck": "npm run typecheck --workspace apps/web",
+    "api:types": "openapi-typescript .local/openapi.json -o apps/web/src/lib/schema.d.ts && prettier --write apps/web/src/lib/schema.d.ts",
+    "format:check": "prettier --check apps/web/src apps/web/vite.config.ts apps/web/tsconfig.json apps/web/index.html"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.6.1",
+    "prettier": "^3.10.1"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

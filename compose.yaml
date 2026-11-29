@@ -1,0 +1,70 @@
+name: linkstar-office
+x-api: &api
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  environment:
+    APP_ENV: ${APP_ENV:-production}
+    APP_BASE_URL: ${APP_BASE_URL:-https://linkstar.internal}
+    DATABASE_URL: postgresql+psycopg://linkstar@db:5432/linkstar
+    DATABASE_PASSWORD_FILE: /run/linkstar/secrets/db-password
+    SESSION_SECRET_FILE: /run/linkstar/secrets/session
+    CONNECTOR_KEY_FILE: /run/linkstar/secrets/connector
+    DATA_ROOT: /var/lib/linkstar/files
+    MODEL_PROVIDER: demo
+    ALLOW_EXTERNAL_MODEL: "false"
+    ENTERPRISE_TIMEZONE: Asia/Shanghai
+  volumes:
+    - files:/var/lib/linkstar/files
+    - secrets:/run/linkstar/secrets
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: linkstar
+      POSTGRES_USER: linkstar
+      POSTGRES_PASSWORD_FILE: /run/linkstar/secrets/db-password
+    volumes:
+      - postgres:/var/lib/postgresql
+      - secrets:/run/linkstar/secrets:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U linkstar -d linkstar"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+  migration:
+    <<: *api
+    command: [python, -m, alembic, upgrade, head]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+  api:
+    <<: *api
+    depends_on:
+      migration: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  worker:
+    <<: *api
+    command: [python, -m, app.worker]
+    depends_on:
+      migration: {condition: service_completed_successfully}
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports: ["127.0.0.1:8080:80"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  files:
+  secrets:

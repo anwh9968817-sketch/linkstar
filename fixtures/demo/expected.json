@@ -1,0 +1,12 @@
+{
+  "data_mode": "demo",
+  "creators": 50,
+  "duplicates_input": 52,
+  "unique_creators": 50,
+  "us_spanish_auto_matches": 12,
+  "ads_days": 30,
+  "complete_cost_contribution_before_ads": "22.69",
+  "incomplete_cost_missing": [
+    "cogs"
+  ]
+}

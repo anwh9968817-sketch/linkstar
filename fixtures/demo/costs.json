@@ -1,0 +1,28 @@
+[
+  {
+    "title": "演示成本表 · complete",
+    "currency": "USD",
+    "net_revenue": "59.99",
+    "cogs": "18.50",
+    "inbound_freight": "2.50",
+    "fulfillment": "5",
+    "platform_fees": "3.60",
+    "creator_commission": "6",
+    "expected_return_cost": "1.20",
+    "other_variable_costs": "0.50",
+    "allocated_ad_cost_per_order": "8"
+  },
+  {
+    "title": "演示成本表 · missing-cost",
+    "currency": "USD",
+    "net_revenue": "59.99",
+    "cogs": null,
+    "inbound_freight": "2.50",
+    "fulfillment": "5",
+    "platform_fees": "3.60",
+    "creator_commission": "6",
+    "expected_return_cost": "1.20",
+    "other_variable_costs": "0.50",
+    "allocated_ad_cost_per_order": "8"
+  }
+]

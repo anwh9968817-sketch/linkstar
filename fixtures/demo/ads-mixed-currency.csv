@@ -1,0 +1,3 @@
+date,impressions,clicks,spend,attributed_orders,attributed_revenue,currency,source_timezone,attribution_window,grain
+2026-10-01,1000,20,10,2,50,USD,America/Los_Angeles,7d_click_1d_view,account_day
+2026-10-02,1070,21,11,3,55,EUR,America/Los_Angeles,7d_click_1d_view,account_day

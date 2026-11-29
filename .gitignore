@@ -1,0 +1,17 @@
+.venv/
+.idea/
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+!.env.example
+!.env.compose.example
+.local/
+output/
+.playwright-cli/
+reference/
+*.egg-info/
+*.log
