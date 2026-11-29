@@ -2,19 +2,17 @@
 
 更新时间：2026-11-30（Asia/Shanghai）。工作目录 E:\linkstar。
 
-## GitHub 上传准备
+## GitHub 上传完成
 
-用户已明确要求将本项目上传至 `https://github.com/anwh9968817-sketch/linkstar.git`，本轮首次提交与推送因此获得授权，覆盖此前默认不自动提交/推送的约定。origin 已指向该地址，分支 main。待上传 95 个文件、约 1.27 MB，包含源码、演示 fixtures、运行配置、锁文件、规格与接力文档。
+用户明确要求上传至 `https://github.com/anwh9968817-sketch/linkstar.git`，并指定使用 GitHub 插件，后续已完成仓库授权。本轮提交/上传获得明确授权，覆盖此前默认不自动提交/推送规则；后续开发仍不自动提交/推送。仓库当前 public（由用户侧设置，本助手没有修改可见性），main 为默认分支。
 
-已扫描待上传文件中的常见密钥格式、私有飞书链接与本机 secret 原值，未发现命中；`.env`、`.local/`（数据库/密钥/备份/内部产品资料）、`.venv/`、node_modules、output、浏览器状态均被 Git 忽略。扫描脚本和报告留在被忽略的 `.local/github-upload-audit.*`。本轮未改业务实现，不重复上一轮 42 项测试；暂存检查只报告原样归档 Markdown 的四处硬换行尾空格及 pyproject.toml 的既有 EOF 空行。
+已通过 GitHub 插件实际写入：README 初始化提交 `371f6be77483f4c7d58a1e8b863637db02c84732`，完整项目提交 **`0eb89180948cc9beca9b8092d165d589a69f2b58`**。95 个文件覆盖源码、演示 fixtures、运行配置、锁文件、规格和跨模型文档；远端 Git 树 **`01e66634e712b9f9e8e08631afd26d753aba2eab`** 与上传前本地 HEAD 完全一致，已重新读取远端 main 确认指向该提交。没有强推或覆盖既有内容；首次确认远端为空。此交接补充另经插件更新，最终 HEAD 用 `git log -1` 或 GitHub main 查看。
 
-已创建本地首次提交 `e75a37d`（feat: initialize LinkStar AI Office with plugin architecture）与交接提交 `89ecf88`。当前尚未上传成功：GitHub 插件已安装/启用，登录为目标账号，但可访问仓库、安装及已安装账号列表均为空，目标 API 返回 404。用户后来明确希望使用 GitHub 插件；应先让该连接获得目标仓库授权，然后通过插件读取远端并上传，不要盲目尝试写接口。若已有远端 README/提交，应保留其历史及内容，不能强推覆盖。
+已重新扫描候选文件的常见密钥格式、私有飞书链接及本机 secret 原值，95 文件无命中；`.env`、`.local/`（数据库/密钥/备份/内部产品资料）、`.venv/`、node_modules、output 和浏览器状态均被忽略，没有上传。审计与一次性上传脚本/数据在被忽略的 `.local/github-upload-*`。本轮没有修改业务实现，不重复上一轮 42 项测试；Git 暂存检查只报告原样归档规格的四处 Markdown 硬换行尾空格及 pyproject.toml 既有 EOF 空行。
 
-最新重查（2026-11-30）：目标仓库已是 public（本助手没有修改可见性），插件现在能读取元数据，远端 main 返回 409/Git Repository is empty；元数据 permissions.push=true 是账号权限，不证明当前集成能写。按用户指定插件尝试首次创建 README，返回明确 **403 Resource not accessible by integration**，没有创建文件/提交，远端仍未上传。阻塞已从“读不到私有仓库”收敛到“当前集成缺少有效写入权限”；公开仓库无法解决这一点。需配置支持写入的连接/仓库授权，或完成独立 Git 登录。官方连接说明 https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt 也区分普通 ChatGPT 只读连接与 Codex 推送能力。原设备授权迟迟不返回，已取消本轮等待进程，不保留失效授权码。
+同步方式：插件在远端创建提交，其提交标识与本地原始提交历史不同；本地原始首次提交 `e75a37d` 及后续交接记录保留在 `local-upload-baseline-20261130` 分支。完成远端内容核对后，将本地 main 接续到 origin/main 并设置跟踪，文件保持一致。认证使用插件，没有导出或保存插件令牌；此前等待的 Git Credential Manager 设备流程已取消。本机独立 Git push 凭据不等于插件权限，以后直接 git push 若要求认证，需单独完成 Git 登录。
 
-此前 Git HTTPS 后端连接重置，仓库本地改用 schannel、现有回环代理后可连通，但无 Git 凭据。Git Credential Manager 设备授权需要 PTY；用户回复已授权后，本机仍未收到回执/存储凭据，原授权进程可能仍在等待。设备码未写入文件。若后续改回 Git 路径，先核对该进程与 `git credential-manager github list`，必要时重新授权，不能把网页回复视作凭据已保存。成功后先 `git ls-remote origin` 再普通 push。
-
-用户随后发来 127.0.0.1 拒绝连接截图，地址栏端口未提供，已询问是 5173/8000 还是授权回调。当前 2026-11-30 现场检查：55432 数据库和10809现有代理在监听，5173/8000未监听、无 PyCharm/python 进程；本轮没有停止用户应用，说明之前“保持运行”的记录已经过时。待明确页面端口后恢复应用或认证服务，避免把两种问题混为一谈。尚未改业务源码；工作区状态与准确 HEAD 用 git status/log 检查，本段另作交接提交。
+当前上传无阻塞。继续开发从本地 main 与 plugins.md/本文件接续。GitHub 上传不是部署：本轮未启动/停止应用。此前用户另发 127.0.0.1 拒绝连接截图，尚未提供端口；当时检查 55432 数据库及10809代理在监听、5173/8000未监听、PyCharm/python未运行。若要运行应用，在 PyCharm 启动 LinkStar 配置或执行 `.venv/Scripts/python.exe scripts/dev.py up`；不要将该本地服务状态误判为 GitHub 上传失败。
 
 ## 最新完成：插件式架构 v1
 
