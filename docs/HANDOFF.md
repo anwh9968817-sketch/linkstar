@@ -1,3 +1,11 @@
+## GitHub交付完成：2026-12-03
+
+已按用户要求推送到 https://github.com/anwh9968817-sketch/linkstar 的 main 分支。功能提交 fe563dbab7061a70a00469df57dca0c0b010844d，父提交 bc4c4aee908da70ffd0f4989f9a5474025398e2d，通过已连接GitHub接口上传并以expected_sha校验更新，force=false，保留原有提交历史。上传前校验新树中全部136个文件的Git blob SHA与本地最终快照一致，main回读指向上述功能提交；本次功能交付57个变更文件（41新增、16更新）。随后以独立文档提交保存本回执。
+
+交付包括项目源码、知识库集成、累计WeKnora定制补丁与品牌资源、局域网访问脚本、部署与恢复说明、上游许可证。未上传.local、实际.env、账号密码、API密钥、数据库、日志及依赖；公开仓库内只保留不含凭据的配置示例。源码已交付不代表运行数据已备份，业务知识库数据继续保留本机。
+
+推送方式不依赖本机GitHub Token，E:\\linkstar\\linkstar-main仍是无.git的本地解压副本；不要将其误认作可直接git pull/push的克隆。后续正常Git开发需从该仓库新克隆并配置Git凭据，核对本地差异后迁移；当前运行目录与服务不受本次上传影响。私有快照与回执位于.local/github-publish-20261203。
+
 ## GitHub交付准备：2026-12-03
 
 用户明确要求推送今天的项目。已确认目标为已有公开仓库anwh9968817-sketch/linkstar，远端main基线bc4c4aee908da70ffd0f4989f9a5474025398e2d。本地E盘项目仍是无.git解压副本，Codex默认目录的空Git仓库也没有remote，不能虚构已接回本地Git历史。直连Git网络被重置且系统没有GitHub Git凭据，采用已连接GitHub接口构建以现有main为父的提交，并通过expected_sha校验更新，禁止强推和丢弃历史。
