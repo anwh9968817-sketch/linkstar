@@ -420,6 +420,26 @@ def main():
                 LOG.error(
                     "Job execution interrupted; lease will recover job_id=%s", claim[0]
                 )
+        else:
+            from .knowledge import claim_sync, process_sync
+
+            knowledge_claim = claim_sync()
+            if knowledge_claim:
+                try:
+                    process_sync(knowledge_claim, heartbeat)
+                except Exception:
+                    LOG.error("Document sync interrupted; its lease will recover")
+            else:
+                from .knowledge_collections import claim_summary, process_summary
+
+                summary_claim = claim_summary()
+                if summary_claim:
+                    try:
+                        process_summary(summary_claim, heartbeat)
+                    except Exception:
+                        LOG.error(
+                            "Knowledge model call interrupted; review before retry"
+                        )
         time.sleep(0.5)
 
 

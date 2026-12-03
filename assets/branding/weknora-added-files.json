@@ -1,0 +1,9 @@
+[
+  "src/components/LinkStarBrand.vue",
+  "src/assets/theme/linkstar-brand.css",
+  "src/config/settingsNavigation.ts",
+  "src/config/settingsNavigation.test.ts",
+  "src/utils/loginAccount.ts",
+  "src/utils/loginAccount.test.ts",
+  "src/i18n/productBrand.test.ts"
+]

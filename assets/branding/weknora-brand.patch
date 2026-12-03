@@ -1,0 +1,3406 @@
+--- a/src/api/auth/index.ts
++++ b/src/api/auth/index.ts
+@@ -1,5 +1,6 @@
+ import { post, get, put } from '@/utils/request'
+ import i18n from '@/i18n'
++import { normalizeLoginAccount } from '@/utils/loginAccount'
+ 
+ const t = (key: string) => i18n.global.t(key)
+ 
+@@ -216,7 +217,7 @@
+  */
+ export async function login(data: LoginRequest): Promise<LoginResponse> {
+   try {
+-    const response = await post('/api/v1/auth/login', data)
++    const response = await post('/api/v1/auth/login', { ...data, email: normalizeLoginAccount(data.email) })
+     return response as unknown as LoginResponse
+   } catch (error: any) {
+     return {
+--- a/src/assets/img/screenshot-1.svg
++++ b/src/assets/img/screenshot-1.svg
+@@ -28,7 +28,7 @@
+   <circle cx="90" cy="172" r="5" fill="#34D399"/>
+   <circle cx="108" cy="172" r="5" fill="#6EE7B7"/>
+   <circle cx="126" cy="172" r="5" fill="#A7F3D0"/>
+-  <text x="400" y="177" font-family="Arial, sans-serif" font-size="12" fill="#10B981" text-anchor="middle">WeKnora &#183; Knowledge Search</text>
++  <text x="400" y="177" font-family="Arial, sans-serif" font-size="12" fill="#10B981" text-anchor="middle">LinkStar &#183; Knowledge Search</text>
+ 
+   <g transform="translate(96, 224)">
+     <rect width="608" height="52" rx="12" fill="#F0FDF4" stroke="#A7F3D0" stroke-width="1.5"/>
+--- /dev/null
++++ b/src/assets/theme/linkstar-brand.css
+@@ -0,0 +1,7 @@
++:root:root,:root:root[theme-mode="light"] { --td-brand-color-1:#edf0f9; --td-brand-color-2:#c7d2ee; --td-brand-color-3:#465d99; --td-brand-color-4:#293655; --td-brand-color-5:#202b45; --td-brand-color-6:#1a223b; --td-brand-color-7:#151c31; --td-brand-color-8:#111729; --td-brand-color-9:#0d1221; --td-brand-color-10:#0a0e19; --td-brand-color-disabled:#b3bfdc; }
++:root:root[theme-mode="dark"] { --td-brand-color-1:#29365540; --td-brand-color-2:#27334f; --td-brand-color-3:#35456b; --td-brand-color-4:#465a89; --td-brand-color-5:#718bd0; --td-brand-color-6:#91a8e9; --td-brand-color-7:#b4c6f4; --td-brand-color-8:#cbd7fa; --td-brand-color-9:#e0e7ff; --td-brand-color-10:#f0f3ff; --td-brand-color-disabled:#465473; }
++.header-logo .linkstar-brand { width:190px; height:66px; }
++@media(max-width:768px) { .header-logo .linkstar-brand { width:140px; height:48px; } }
++@media(max-width:480px) { .header-logo .linkstar-brand { width:120px; height:42px; } }
++
++.aside_box .logo_box .linkstar-brand { width:128px; height:44px; }
+--- a/src/components/assistant/AssistantPanel.test.ts
++++ b/src/components/assistant/AssistantPanel.test.ts
+@@ -49,6 +49,7 @@
+   createSession: (data?: any) => Promise<any> = async () => ({ data: { id: 'new-session' } }),
+   workspaceConfig = { display_name: '', max_access_level: 'confirm' },
+   api: Record<string, (...args: any[]) => Promise<any>> = {},
++  workspace = false,
+ ) {
+   let workspaceRefreshes = 0
+   let workspaceChanged: (() => void) | undefined
+@@ -157,7 +158,7 @@
+     nextSibling: child => child.parent?.children[child.parent.children.indexOf(child) + 1] ?? null,
+     querySelector: selector => selector === 'body' ? body : null,
+   })
+-  const app = renderer.createApp(component)
++  const app = renderer.createApp(component, { workspace })
+   app.use(storeRoot)
+   // The panel keeps its content mounted while hidden, which is essential to this regression.
+   app.component('t-icon', emptyComponent)
+@@ -561,6 +562,46 @@
+   } finally { f.close() }
+ })
+ 
++test('full-page workspace opens without creating a session and preserves read-only access on send', async () => {
++  const requests: any[] = []
++  const f = await fixture(async body => {
++    requests.push(body)
++    return { data: { id: 'workspace-session' } }
++  }, undefined, {}, true)
++  try {
++    f.assistant.setAccessLevel('read_only')
++    f.assistant.open()
++    await flush()
++    assert.equal(requests.length, 0, 'entering the workspace does not call the model')
++    f.assistant.ask('Check the source')
++    await flush()
++    assert.equal(requests.length, 1)
++    assert.equal(requests[0].kind, 'assistant')
++    assert.equal(f.sent[0].sessionId, 'workspace-session')
++    assert.equal(f.sent[0].scope.assistantAccess, 'read_only')
++  } finally { f.close() }
++})
++
++test('starting a new workspace conversation leaves history available without replaying a task', async () => {
++  const f = await fixture(undefined, undefined, {
++    getSessionsList: async () => ({ success: true, total: 1, data: [{ id: 'saved', title: 'Saved' }] }),
++  }, true)
++  try {
++    f.assistant.open()
++    f.assistant.setSession('saved')
++    await flush()
++    await f.click('assistant.history')
++    f.assistant.startNewConversation()
++    await flush()
++    assert.equal(f.assistant.sessionId, '')
++    assert.equal(f.sent.length, 0)
++    assert.equal(f.findAll(n => n.props.class === 'assistant-history__select').length, 0)
++    await f.click('assistant.history')
++    assert.equal(f.findAll(n => n.props.class === 'assistant-history__select').length, 1)
++    assert.equal(f.sent.length, 0, 'viewing history never resumes the saved task')
++  } finally { f.close() }
++})
++
+ test('history loads, paginates, highlights and switches the current session', async () => {
+   const f = await fixture(undefined, undefined, {
+     getSessionsList: async page => ({
+--- a/src/components/assistant/AssistantPanel.vue
++++ b/src/components/assistant/AssistantPanel.vue
+@@ -1,12 +1,12 @@
+ <template>
+   <!-- Floating panels must escape the app root's stacking context to sit above body-attached drawers. -->
+-  <Teleport to="body" :disabled="effectiveLayout === 'docked'">
++  <Teleport to="body" :disabled="workspace || effectiveLayout === 'docked'">
+   <!-- Hidden with a class, not v-if, so a reply keeps streaming while closed. -->
+   <aside ref="panelElement" class="assistant-panel"
+-    :class="[`is-${effectiveLayout}`, { 'is-open': assistant.visible, 'is-resizing': resizing, 'is-dragging': dragging }]"
+-    :style="[{ width: `${panelWidth}px` }, effectiveLayout === 'floating' ? positionStyle : {}]" role="complementary" :aria-label="assistantName"
+-    :aria-hidden="!assistant.visible">
+-    <PanelResizeHandle edge="left" :label="t('assistant.resize')" :value="panelWidth"
++    :class="[`is-${effectiveLayout}`, { 'is-open': workspace && assistant.visible, 'is-resizing': resizing, 'is-dragging': dragging }]"
++    :style="workspace ? {} : [{ width: `${panelWidth}px` }, effectiveLayout === 'floating' ? positionStyle : {}]" role="complementary" :aria-label="assistantName"
++    :aria-hidden="!workspace || !assistant.visible">
++    <PanelResizeHandle v-if="!workspace" edge="left" :label="t('assistant.resize')" :value="panelWidth"
+       :min="ASSISTANT_PANEL_MIN_WIDTH" :max="ASSISTANT_PANEL_MAX_WIDTH"
+       @start="startResize" @resize="resize" @end="resizing = false" />
+ 
+@@ -37,6 +37,12 @@
+           </t-popup>
+         </template>
+       </ChildAgentTabBar>
++      <t-tooltip v-if="workspace" content="生成的文件" placement="bottom">
++        <button type="button" class="assistant-panel__action" aria-label="生成的文件"
++          @click="emit('open-artifacts')">
++          <t-icon name="folder" size="18px" />
++        </button>
++      </t-tooltip>
+       <t-tooltip :content="t('assistant.newConversation')" placement="bottom">
+         <button type="button" class="assistant-panel__action" :disabled="!assistant.sessionId || starting"
+           :aria-label="t('assistant.newConversation')" @click="startNewConversation">
+@@ -49,13 +55,13 @@
+           <t-icon name="history" size="16px" />
+         </button>
+       </t-tooltip>
+-      <t-tooltip v-if="canDock" :content="layoutToggleLabel" placement="bottom">
++      <t-tooltip v-if="canDock && !workspace" :content="layoutToggleLabel" placement="bottom">
+         <button type="button" class="assistant-panel__action" :aria-label="layoutToggleLabel"
+           :aria-pressed="assistant.layout === 'docked'" @click="toggleLayout">
+           <t-icon :name="assistant.layout === 'docked' ? 'pin-filled' : 'pin'" size="16px" />
+         </button>
+       </t-tooltip>
+-      <t-tooltip :content="t('common.close')" placement="bottom">
++      <t-tooltip v-if="!workspace" :content="t('common.close')" placement="bottom">
+         <button type="button" class="assistant-panel__action" :aria-label="t('common.close')"
+           @click="assistant.close()">
+           <t-icon name="close" size="16px" />
+@@ -126,10 +132,10 @@
+         </div>
+         <div v-else class="assistant-welcome">
+           <div class="assistant-welcome-body">
+-            <div class="assistant-welcome-icon">
++            <div v-if="!workspace" class="assistant-welcome-icon">
+               <ResourceIcon type="assistant" :size="28" />
+             </div>
+-            <h3 class="assistant-welcome-title">{{ assistant.actionSuggestions?.label || t('assistant.welcomeTitle') }}</h3>
++            <h3 class="assistant-welcome-title">{{ assistant.actionSuggestions?.label || (workspace ? t('createChat.title') : t('assistant.welcomeTitle')) }}</h3>
+             <p class="assistant-welcome-desc">{{ assistant.actionSuggestions ? t('assistant.chooseAction') : welcomeContent.description }}</p>
+           </div>
+           <div v-if="assistant.actionSuggestions" class="assistant-starters">
+@@ -144,7 +150,7 @@
+             </button>
+           </div>
+           <div class="assistant-welcome-composer">
+-            <InputField ref="welcomeInput" :embedded-mode="true" compact :auto-focus="assistant.visible"
++            <InputField ref="welcomeInput" :embedded-mode="true" :compact="!workspace" :auto-focus="assistant.visible"
+               :model-id="assistant.modelId" :default-model-id="defaultModelId" @update:model-id="assistant.setModel"
+               @send-msg="(query) => startConversation(query)">
+               <template v-if="assistant.pageSelection" #chips>
+@@ -196,6 +202,8 @@
+ import { removeSession, SESSION_MUTATION_EVENT, type SessionMutationDetail } from '@/components/sessionMutations'
+ import type { PageContextPayload } from '@/api/chat/streame'
+ 
++const props = withDefaults(defineProps<{ workspace?: boolean }>(), { workspace: false })
++const emit = defineEmits<{ 'open-artifacts': [] }>()
+ const { t, te } = useI18n()
+ const route = useRoute()
+ const childTabs = createChildAgentTabs()
+@@ -216,7 +224,7 @@
+ const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth || 0 : 0)
+ const onViewportResize = () => { viewportWidth.value = window.innerWidth }
+ const canDock = computed(() => viewportWidth.value >= DOCK_MIN_VIEWPORT)
+-const effectiveLayout = computed(() => assistant.layout === 'docked' && canDock.value ? 'docked' : 'floating')
++const effectiveLayout = computed(() => props.workspace ? 'workspace' : assistant.layout === 'docked' && canDock.value ? 'docked' : 'floating')
+ const docked = computed(() => assistant.visible && effectiveLayout.value === 'docked')
+ const panelElement = ref<HTMLElement | null>(null)
+ const { positionStyle, dragging, startDrag, moveDrag, stopDrag } = useFloatingPreviewDrag(
+@@ -279,6 +287,10 @@
+ }
+ 
+ const welcomeContent = computed(() => {
++  if (props.workspace) return {
++    description: '查询产品知识、整理资料，或创建和分类文档。需要修改资料时，按你选择的权限执行。',
++    starters: ['查询产品参数和使用方法', '整理选定资料，先给出分类方案', '检查产品资料中的待确认信息'],
++  }
+   const general = {
+     description: t('assistant.welcomeDesc'),
+     starters: [t('assistant.starters.releaseHighlights'), t('assistant.starters.gettingStarted'), t('assistant.starters.workflow')],
+@@ -546,6 +558,7 @@
+ }
+ 
+ watch(() => assistant.sessionId, (id) => {
++  if (!id) showHistory.value = false
+   childTabs.reset()
+   if (id !== initialMessage.value?.sessionId) initialMessage.value = null
+   void validateSession(id)
+@@ -593,6 +606,64 @@
+ 
+   &.is-open {
+     display: flex;
++  }
++
++  &.is-workspace {
++    flex: 1;
++    width: 100%;
++    min-width: 0;
++    height: 100%;
++    max-width: none;
++    border: 0;
++    border-radius: 0;
++    box-shadow: none;
++    .assistant-panel__header { padding-inline: 24px; }
++    .assistant-welcome {
++      max-width: 1024px;
++      width: 100%;
++      margin: 0 auto;
++      padding: 40px 32px clamp(40px, 10vh, 100px);
++      box-sizing: border-box;
++      justify-content: center;
++      background: none;
++
++      .assistant-welcome-body {
++        flex: 0 0 auto;
++        min-height: 0;
++        gap: 12px;
++        padding: 0 0 32px;
++      }
++
++      .assistant-welcome-title {
++        margin: 0;
++        font-size: clamp(24px, 2vw, 30px);
++        font-weight: 600;
++        line-height: 1.5;
++        text-wrap: balance;
++      }
++
++      .assistant-welcome-desc {
++        max-width: none;
++        font-size: 14px;
++      }
++
++      .assistant-welcome-composer {
++        order: 1;
++        margin: 0;
++        padding: 0;
++      }
++
++      > .assistant-starters {
++        order: 2;
++        flex-direction: row;
++        justify-content: center;
++        align-items: center;
++        margin: 20px 0 0;
++        padding: 0;
++      }
++    }
++    .assistant-history { max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; padding: 24px; }
++    .assistant-panel__conversation :deep(.chat_container) { height: 100%; }
+   }
+ 
+   // A column of the platform layout: the page to its left narrows.
+--- /dev/null
++++ b/src/components/LinkStarBrand.vue
+@@ -0,0 +1,9 @@
++<template>
++  <span class="linkstar-brand" role="img" aria-label="LinkStar 联星出海">
++    <img src="/linkstar-brand.png?v=20261203b" alt="" />
++  </span>
++</template>
++<style scoped>
++.linkstar-brand { display:inline-block; position:relative; width:156px; height:54px; overflow:hidden; border-radius:7px; background:#fff; flex-shrink:0; vertical-align:middle; }
++.linkstar-brand img { position:absolute; width:100%; height:auto; max-width:none; left:0; top:50%; transform:translateY(-50%); filter:none; }
++</style>
+--- a/src/components/menu.vue
++++ b/src/components/menu.vue
+@@ -3,14 +3,10 @@
+         <!-- 展开时：Logo + 搜索/折叠按钮同行 -->
+         <div class="logo_row" v-if="!uiStore.sidebarCollapsed">
+             <div class="logo_box" @click="router.push('/platform/knowledge-bases')" style="cursor: pointer;">
+-                <img class="logo" src="@/assets/img/weknora.png" alt="">
++                <LinkStarBrand />
+                 <sup v-if="isLiteEdition" class="lite-badge">Lite</sup>
+             </div>
+             <div class="logo_actions">
+-                <t-tooltip v-if="assistantStore.entry === 'sidebar'" :content="assistantName" placement="bottom">
+-                    <AssistantButton data-guide="assistant-entry" icon-only :icon-size="18" :label="assistantName"
+-                        :active="assistantStore.visible" @click="assistantStore.toggle()" />
+-                </t-tooltip>
+                 <t-tooltip placement="bottom">
+                     <template #content>
+                         <span class="cmdk-tip">
+@@ -80,10 +76,6 @@
+                             </div>
+                         </div>
+                     </div>
+-                </t-tooltip>
+-                <t-tooltip v-if="assistantStore.entry === 'sidebar'" :content="assistantName" placement="right">
+-                    <AssistantButton data-guide="assistant-entry" class="assistant-sidebar-entry" icon-only :icon-size="18"
+-                        :label="assistantName" :active="assistantStore.visible" @click="assistantStore.toggle()" />
+                 </t-tooltip>
+             </div>
+             <div class="menu_box" :class="{ 'menu_box--sticky': item.children && !uiStore.sidebarCollapsed }"
+@@ -222,6 +214,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import LinkStarBrand from "@/components/LinkStarBrand.vue";
+ import { storeToRefs } from 'pinia';
+ import { onMounted, onUnmounted, watch, computed, ref, h, nextTick } from 'vue';
+ import { useRoute, useRouter } from 'vue-router';
+@@ -284,7 +277,6 @@
+ import { useUIStore } from '@/stores/ui';
+ import { useCommandPaletteStore } from '@/stores/commandPalette';
+ import { useAssistantStore } from '@/stores/assistant';
+-import AssistantButton from '@/components/assistant/AssistantButton.vue';
+ import { MessagePlugin, DialogPlugin, Icon as TIcon } from "tdesign-vue-next";
+ import UserMenu from '@/components/UserMenu.vue';
+ import TenantSelector from '@/components/TenantSelector.vue';
+@@ -345,7 +337,6 @@
+ }, { immediate: true });
+ const commandPaletteStore = useCommandPaletteStore();
+ const assistantStore = useAssistantStore();
+-const assistantName = computed(() => assistantStore.displayName || t('assistant.title'));
+ 
+ // Platform-aware label for the ⌘K hint. navigator.platform is deprecated but
+ // the alternatives (userAgentData.platform) aren't universally available yet;
+@@ -1191,6 +1182,12 @@
+ }
+ getIcon(typeof route.name === 'string' ? route.name as string : (route.name ? String(route.name) : ''))
+ const handleMenuClick = async (path: string) => {
++    if (path === 'creatChat') {
++        assistantStore.startNewConversation();
++        assistantStore.open();
++        await router.push({ name: 'globalCreatChat' });
++        return;
++    }
+     if (path === 'knowledge-bases') {
+         // 知识库菜单项：如果在知识库内部，跳转到当前知识库文件页；否则跳转到知识库列表
+         const kbId = await getCurrentKbId()
+--- a/src/components/UserMenu.vue
++++ b/src/components/UserMenu.vue
+@@ -126,34 +126,11 @@
+           <span>{{ $t('settings.navGroups.systemAdministration') }}</span>
+         </div>
+         <div class="menu-divider"></div>
+-        <div class="menu-item" @click="openDocs">
+-          <t-icon name="help-circle" class="menu-icon" />
+-          <span class="menu-text-with-icon">
+-            <span>{{ $t('general.helpAndDocs') }}</span>
+-            <svg class="menu-external-icon" viewBox="0 0 16 16" aria-hidden="true">
+-              <path fill="currentColor"
+-                d="M12.667 8a.667.667 0 0 1 .666.667v4a2.667 2.667 0 0 1-2.666 2.666H4.667a2.667 2.667 0 0 1-2.667-2.666V5.333a2.667 2.667 0 0 1 2.667-2.666h4a.667.667 0 1 1 0 1.333h-4a1.333 1.333 0 0 0-1.333 1.333v7.334A1.333 1.333 0 0 0 4.667 13.333h6a1.333 1.333 0 0 0 1.333-1.333v-4A.667.667 0 0 1 12.667 8Zm2.666-6.667v4a.667.667 0 0 1-1.333 0V3.276l-5.195 5.195a.667.667 0 0 1-.943-.943l5.195-5.195h-2.057a.667.667 0 0 1 0-1.333h4a.667.667 0 0 1 .666.666Z" />
+-            </svg>
+-          </span>
+-        </div>
+-        <div class="menu-item" :title="$t('common.githubStarTip')" @click="openGithub">
+-          <t-icon name="logo-github" class="menu-icon" />
+-          <span class="menu-text-with-icon">
+-            <span>{{ $t('common.github') }}</span>
+-            <t-icon name="star-filled" class="menu-github-star-icon" size="16px" aria-hidden="true" />
+-            <svg class="menu-external-icon" viewBox="0 0 16 16" aria-hidden="true">
+-              <path fill="currentColor"
+-                d="M12.667 8a.667.667 0 0 1 .666.667v4a2.667 2.667 0 0 1-2.666 2.666H4.667a2.667 2.667 0 0 1-2.667-2.666V5.333a2.667 2.667 0 0 1 2.667-2.666h4a.667.667 0 1 1 0 1.333h-4a1.333 1.333 0 0 0-1.333 1.333v7.334A1.333 1.333 0 0 0 4.667 13.333h6a1.333 1.333 0 0 0 1.333-1.333v-4A.667.667 0 0 1 12.667 8Zm2.666-6.667v4a.667.667 0 0 1-1.333 0V3.276l-5.195 5.195a.667.667 0 0 1-.943-.943l5.195-5.195h-2.057a.667.667 0 0 1 0-1.333h4a.667.667 0 0 1 .666.666Z" />
+-            </svg>
+-          </span>
+-        </div>
+-        <template v-if="!authStore.isLiteMode">
+-          <div class="menu-divider"></div>
+-          <div class="menu-item danger" @click="handleLogout">
++        <div class="menu-divider"></div>
++          <div class="menu-item danger" role="button" tabindex="0" @click="handleLogout" @keydown.enter="handleLogout" @keydown.space.prevent="handleLogout">
+             <t-icon name="logout" class="menu-icon" />
+             <span>{{ $t('auth.logout') }}</span>
+           </div>
+-        </template>
+       </div>
+     </Transition>
+ 
+@@ -234,7 +211,6 @@
+ import { getRootZoom, rectToCssPx, cssViewportSize } from '@/utils/zoom'
+ import { openNewUserGuide } from '@/config/contextualGuides'
+ import { SETTINGS_MANAGEMENT_SHORTCUT_MIN_ROLE } from '@/config/settingsAccess'
+-import { docsUrl } from '@/utils/docsUrl'
+ const { t } = useI18n()
+ 
+ const router = useRouter()
+@@ -512,17 +488,6 @@
+   openNewUserGuide()
+ }
+ 
+-const openDocs = () => {
+-  menuVisible.value = false
+-  window.open(docsUrl('home'), '_blank')
+-}
+-
+-// 打开 GitHub
+-const openGithub = () => {
+-  menuVisible.value = false
+-  window.open('https://github.com/Tencent/WeKnora', '_blank')
+-}
+-
+ // 注销
+ const handleLogout = async () => {
+   menuVisible.value = false
+--- /dev/null
++++ b/src/config/settingsNavigation.test.ts
+@@ -0,0 +1,40 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++import { buildSettingsNavigation, type SettingsNavGroup } from './settingsNavigation'
++
++const keys = [
++  'general', 'userprofile', 'assistant', 'models', 'defaults', 'integration-api',
++  'tenant', 'members', 'mymemory', 'memory', 'chathistory', 'envvars', 'credentialvault',
++  'parser', 'vectorstore', 'storage', 'sandbox', 'websearch', 'ollama', 'weknoracloud',
++  'integration-im', 'integration-embed', 'integration-mcpserver', 'integration-cli', 'integration-chrome', 'integration-claw',
++  'system-global', 'model-catalog', 'runtime-queues', 'platform-api-keys', 'system-audit-log', 'system',
++]
++const build = (allowed: string[]) => buildSettingsNavigation(allowed.map(key => ({ key, label: key, icon: 'setting' })))
++const destinations = (groups: SettingsNavGroup[]) => groups.flatMap(group => group.items.flatMap(item => item.children || [item])).map(item => item.key)
++
++test('common settings expose four focused categories and advanced settings collapse separately', () => {
++  const groups = build(keys)
++  assert.deepEqual(groups.filter(group => !['advanced', 'about'].includes(group.key)).map(group => group.label), [
++    '账号与外观', '助手配置', '模型服务', '系统对接',
++  ])
++  assert.deepEqual(destinations(groups.filter(group => !['advanced', 'about'].includes(group.key))), keys.slice(0, 6))
++  assert.equal(groups.find(group => group.key === 'advanced')?.collapsible, true)
++  assert.equal(groups.at(-1)?.items[0]?.label, '关于')
++})
++
++test('every existing destination remains reachable exactly once after grouping', () => {
++  const targets = destinations(build(keys))
++  assert.deepEqual([...targets].sort(), [...keys].sort())
++  assert.equal(new Set(targets).size, targets.length)
++})
++
++test('grouping never restores sections excluded by role or deployment capability', () => {
++  const allowed = ['general', 'assistant', 'models', 'mymemory', 'system']
++  const groups = build(allowed)
++  assert.deepEqual(destinations(groups).sort(), [...allowed].sort())
++  assert.equal(groups.some(group => group.key === 'integrations'), false)
++  const memory = groups.find(group => group.key === 'advanced')?.items[0]
++  assert.equal(memory?.label, '记忆管理')
++  assert.deepEqual(memory?.children?.map(item => item.key), ['mymemory'])
++  assert.deepEqual(build([]), [])
++})
+--- /dev/null
++++ b/src/config/settingsNavigation.ts
+@@ -0,0 +1,51 @@
++export interface SettingsNavItem {
++  key: string
++  icon: string
++  label: string
++  emoji?: string
++  children?: Array<{ key: string; label: string }>
++}
++
++export interface SettingsNavGroup {
++  key: string
++  label: string
++  items: SettingsNavItem[]
++  collapsible?: boolean
++}
++
++// Input has already passed role and deployment checks. Grouping only moves
++// existing destinations; it never creates an unavailable destination.
++export function buildSettingsNavigation(visibleItems: SettingsNavItem[]): SettingsNavGroup[] {
++  const byKey = new Map(visibleItems.map(item => [item.key, item]))
++  const pick = (keys: string[]) => keys.map(key => byKey.get(key)).filter((item): item is SettingsNavItem => !!item)
++  const section = (label: string, keys: string[]): SettingsNavItem[] => {
++    const items = pick(keys)
++    const first = items[0]
++    if (!first) return []
++    return [{
++      ...first, label,
++      children: items.map(({ key, label }) => ({ key, label })),
++    }]
++  }
++  return [
++    { key: 'account', label: '账号与外观', items: pick(['general', 'userprofile']) },
++    { key: 'assistant', label: '助手配置', items: pick(['assistant']) },
++    { key: 'models', label: '模型服务', items: pick(['models', 'defaults']) },
++    { key: 'integrations', label: '系统对接', items: pick(['integration-api']) },
++    {
++      key: 'advanced', label: '高级设置', collapsible: true,
++      items: [
++        ...section('空间与成员', ['tenant', 'members']),
++        ...section('记忆管理', ['mymemory', 'memory']),
++        ...pick(['chathistory']),
++        ...section('凭据与密钥', ['envvars', 'credentialvault']),
++        ...section('文档与存储', ['parser', 'vectorstore', 'storage']),
++        ...section('工具运行', ['sandbox', 'websearch']),
++        ...section('其他模型服务', ['ollama', 'weknoracloud']),
++        ...section('更多接入方式', ['integration-im', 'integration-embed', 'integration-mcpserver', 'integration-cli', 'integration-chrome', 'integration-claw']),
++        ...section('系统管理', ['system-global', 'model-catalog', 'runtime-queues', 'platform-api-keys', 'system-audit-log']),
++      ],
++    },
++    { key: 'about', label: '', items: pick(['system']).map(item => ({ ...item, label: '关于' })) },
++  ].filter(group => group.items.length > 0)
++}
+--- a/src/i18n/locales/en-US/agent.ts
++++ b/src/i18n/locales/en-US/agent.ts
+@@ -23,7 +23,7 @@
+     }
+   },
+   assistant: {
+-    title: 'WeKnora Assistant',
++    title: 'LinkStar 联星出海 Assistant',
+     newConversation: 'New conversation',
+     history: 'Conversation history',
+     untitledConversation: 'Untitled conversation',
+@@ -37,10 +37,10 @@
+     },
+     welcomeTitle: 'How can I help?',
+     agentWelcomeDesc: 'Check this agent’s configuration, change its model or see which knowledge bases it can search.',
+-    welcomeDesc: 'I can answer questions about WeKnora, organize knowledge and documents, and help set up agents, tools and automations.',
++    welcomeDesc: 'I can answer questions about LinkStar 联星出海, organize knowledge and documents, and help set up agents, tools and automations.',
+     help: {
+       label: 'About the assistant',
+-      title: 'What the WeKnora assistant can do',
++      title: 'What the LinkStar 联星出海 assistant can do',
+       identity: 'The assistant works as you. It can see and change only what your role in this workspace allows.',
+       page: 'It keeps the current page attached, so it can summarize what is on screen, set up agents and automations, or fill in forms. It will not click buttons or save for you.',
+       access: 'Under the input you can switch access: read-only, confirm before changes, or run recoverable changes automatically. Deletes always need your confirmation, and an admin ceiling cannot be exceeded.'
+@@ -256,8 +256,8 @@
+         q3: 'Is there a ready-made request example?'
+       },
+       'integration-mcpserver': {
+-        description: 'I can explain how to expose WeKnora as an MCP server, and which tools it offers.',
+-        q1: 'How do I offer WeKnora as an MCP server?',
++        description: "I can explain how to expose LinkStar as an MCP server, and which tools it offers.",
++        q1: "How do I offer LinkStar as an MCP server?",
+         q2: 'How does an external client connect?',
+         q3: 'Which tools does this server expose?'
+       },
+@@ -274,8 +274,8 @@
+         q3: 'Where does text I select in the extension get sent?'
+       },
+       'integration-claw': {
+-        description: 'I can explain how to connect WeKnora to Claw, and which skill to install.',
+-        q1: 'How do I connect WeKnora to Claw?',
++        description: "I can explain how to connect LinkStar to Claw, and which skill to install.",
++        q1: "How do I connect LinkStar to Claw?",
+         q2: 'Which skill do I need to install?',
+         q3: 'What can I do in Claw after it is connected?'
+       }
+@@ -429,7 +429,7 @@
+       documentSummary: 'What are this document’s key conclusions?',
+       failedDocuments: 'Which documents in this knowledge base failed to parse?',
+       recentActivity: 'Which documents were uploaded or updated recently?',
+-      formats: 'Which document formats does WeKnora support?',
++      formats: "Which document formats does LinkStar support?",
+       createWiki: 'How do I create a Wiki knowledge base?',
+       agents: 'What kinds of questions is each of these agents good at?',
+       messageSources: 'What is this answer based on?',
+@@ -441,7 +441,7 @@
+       modelSetup: 'Which models do I still need to set up?',
+       mcpSetup: 'How do I connect an MCP service?',
+       releaseHighlights: 'What are the main changes in the current version?',
+-      gettingStarted: 'What should I set up first in WeKnora?',
++      gettingStarted: "What should I set up first in LinkStar?",
+       workflow: 'How do knowledge bases, agents and automations work together?',
+       knowledgeOverview: 'What can I find in each of these knowledge bases?',
+       knowledgeType: 'When should I use documents, FAQ or Wiki?',
+@@ -488,9 +488,9 @@
+   automation: {
+     conversationNotice: 'This conversation is run by an automation. Manual messages are unavailable; handle pending requests above.',
+     title: 'Automations',
+-    description: 'Have the WeKnora assistant run tasks on a schedule as you. You are notified of results and pending approvals.',
++    description: "Have the LinkStar assistant run tasks on a schedule as you. You are notified of results and pending approvals.",
+     add: 'New automation',
+-    addHint: 'Or ask the WeKnora assistant to set one up',
++    addHint: "Or ask the LinkStar assistant to set one up",
+     paused: 'Paused',
+     scheduleEnded: 'Ended',
+     scheduleEndedHint: 'This one-time schedule has ended. Run it now, or edit the run time before resuming.',
+@@ -542,7 +542,7 @@
+       sections: {
+         basic: {
+           title: 'Basics',
+-          desc: 'The WeKnora assistant runs each task. To delegate work, name the agents and their assignments in the task.'
++          desc: "The LinkStar assistant runs each task. To delegate work, name the agents and their assignments in the task."
+         },
+         schedule: {
+           title: 'Schedule',
+@@ -1137,7 +1137,7 @@
+     },
+     hostApproval: {
+       titleDelete: 'Confirm before deleting files',
+-      titleDenied: 'WeKnora wants to access the following directory',
++      titleDenied: "LinkStar wants to access the following directory",
+       titleGeneric: 'Needs your confirmation',
+       command: 'Command',
+       cwd: 'Directory',
+--- a/src/i18n/locales/en-US/auth.ts
++++ b/src/i18n/locales/en-US/auth.ts
+@@ -52,11 +52,11 @@
+     haveAccount: 'Already have an account?',
+     backToLogin: 'Back to Login',
+     loginHint: 'Sign in to continue, or create an account below if this is your first time.',
+-    firstTime: 'New to WeKnora?',
++    firstTime: 'New to LinkStar 联星出海?',
+     registerSuccess: 'Registration successful. Please sign in',
+     registerFailed: 'Registration failed',
+     subtitle: 'RAG Q&A, ReAct Agent and Wiki — an LLM-powered enterprise knowledge framework',
+-    registerSubtitle: 'Create your account and start using WeKnora',
++    registerSubtitle: 'Create your account and start using LinkStar 联星出海',
+     emailPlaceholder: 'Enter email address',
+     passwordPlaceholder: 'Enter password',
+     confirmPasswordPlaceholder: 'Enter password again',
+--- a/src/i18n/locales/en-US/chat.ts
++++ b/src/i18n/locales/en-US/chat.ts
+@@ -338,7 +338,7 @@
+     }
+   },
+   createChat: {
+-    title: 'Hi, I am WeKnora — your knowledge, within reach',
++    title: 'Hi, I am LinkStar 联星出海 — your knowledge, within reach',
+     newSessionTitle: 'New Session',
+     openProject: 'Select project',
+     clearProject: 'Clear',
+--- a/src/i18n/locales/en-US/common.ts
++++ b/src/i18n/locales/en-US/common.ts
+@@ -89,16 +89,16 @@
+     reopen: 'Product tour',
+     steps: {
+       assistant: {
+-        title: 'Meet the WeKnora Assistant',
+-        desc: 'Ask about WeKnora versions, features and setup. Using the current page as context, the assistant can create agents, schedule tasks and organize knowledge on your behalf, within your permissions.'
++        title: 'Meet the LinkStar 联星出海 Assistant',
++        desc: 'Ask about LinkStar 联星出海 versions, features and setup. Using the current page as context, the assistant can create agents, schedule tasks and organize knowledge on your behalf, within your permissions.'
+       },
+       welcome: {
+-        title: 'Welcome to WeKnora',
++        title: 'Welcome to LinkStar 联星出海',
+         desc: 'A few quick steps to get you familiar with knowledge bases, chat and agents. Click "Next" to begin.'
+       },
+       knowledge: {
+         title: 'Create your knowledge base',
+-        desc: 'Everything starts here: upload documents, web pages or FAQs and WeKnora parses and indexes them automatically. Click here to open knowledge bases.'
++        desc: 'Everything starts here: upload documents, web pages or FAQs and LinkStar 联星出海 parses and indexes them automatically. Click here to open knowledge bases.'
+       },
+       chat: {
+         title: 'Start an AI chat',
+--- a/src/i18n/locales/en-US/datasource.ts
++++ b/src/i18n/locales/en-US/datasource.ts
+@@ -212,7 +212,7 @@
+     welcomeMessageDesc: 'Shown in the embed chat before the visitor sends their first message; leave blank to hide',
+     showSuggestedQuestions: 'Suggested questions',
+     showSuggestedQuestionsDesc: 'Show starter prompts before the first visitor message, from agent config and linked knowledge bases',
+-    originsHint: 'Enter the host websites allowed to embed this channel (A), not the WeKnora address (B). One full origin per line, e.g. https://shop.example.com; at least one required. Supports *.example.com.',
++    originsHint: "Enter the host websites allowed to embed this channel (A), not the LinkStar address (B). One full origin per line, e.g. https://shop.example.com; at least one required. Supports *.example.com.",
+     originsRequired: 'At least one allowed origin is required',
+     originsInvalid: 'Invalid origin: {origin}',
+     originsWildcardProd: 'Wildcard origin \'*\' is not allowed in production',
+@@ -271,7 +271,7 @@
+     allowFileUploadDesc: 'When enabled, visitors can upload images and document attachments. Requires the bound agent to support image upload.',
+     webhookUrl: 'Webhook URL',
+     webhookUrlPlaceholder: 'https://your-server.example.com/weknora/embed-events',
+-    webhookUrlDesc: 'Optional. WeKnora POSTs message_sent / message_received events to this HTTPS endpoint.',
++    webhookUrlDesc: "Optional. LinkStar POSTs message_sent / message_received events to this HTTPS endpoint.",
+     webhookSecret: 'Webhook secret',
+     webhookSecretPlaceholder: 'HMAC-SHA256 secret (X-WeKnora-Signature header)',
+     webhookSecretKeep: 'Leave blank to keep the saved secret',
+@@ -902,14 +902,14 @@
+       directWarning: 'Direct user ID trusts the caller-supplied header. Use only for trusted server-to-server calls.',
+       directWarningDetail: 'Anyone with the API key can change the user ID header to impersonate another external user and reuse or hijack that user\'s MCP OAuth authorization. Do not use this from browsers or untrusted clients; use Signed token for end-user apps.',
+       signedRecommended: 'Recommended for user-facing apps: your backend signs a short-lived HS256 JWT for the external user.',
+-      signedFlowDetail: 'Keep the HMAC secret only on WeKnora and your trusted backend—never put it in requests or ship it to browsers. The request header carries the JWT string signed with that secret (it changes on each issuance or after expiry), not the secret itself. JWT must include sub (external user ID), tenant_id, aud=weknora, and exp (max 24h lifetime).',
++      signedFlowDetail: "Keep the HMAC secret only on LinkStar and your trusted backend—never put it in requests or ship it to browsers. The request header carries the JWT string signed with that secret (it changes on each issuance or after expiry), not the secret itself. JWT must include sub (external user ID), tenant_id, aud=weknora, and exp (max 24h lifetime).",
+       directHeader: 'User ID header',
+       requireDirectHeader: 'Require user ID header',
+       requireDirectHeaderDesc: 'When enabled, API Key requests without the user ID header are rejected; when disabled, all requests are treated as the whole workspace with no per-user distinction.',
+       tokenHeader: 'Token header',
+       tokenHeaderDesc: 'Clients send the backend-signed JWT in this fixed header.',
+       hmacSecret: 'HMAC secret',
+-      hmacSecretDesc: 'Same secret stored in WeKnora; used only on your backend to sign JWTs—never send it as a request header.',
++      hmacSecretDesc: "Same secret stored in LinkStar; used only on your backend to sign JWTs—never send it as a request header.",
+       secretConfigured: 'Secret configured (not shown again); enter a new value to rotate',
+       secretSavedCopyHint: 'Secret saved. Copy it to your backend now — you will not be able to view it again after leaving this page.',
+       generateSecret: 'Generate secret',
+@@ -983,7 +983,7 @@
+     },
+     chrome: {
+       title: 'Knowledge Assistant',
+-      subtitle: 'For self-hosted WeKnora: ask questions in a sidebar, clip web pages, and save Markdown notes into your knowledge bases while you browse.',
++      subtitle: "For self-hosted LinkStar: ask questions in a sidebar, clip web pages, and save Markdown notes into your knowledge bases while you browse.",
+       capabilitiesTitle: 'Core capabilities',
+       capabilities: {
+         qa: {
+@@ -1017,7 +1017,7 @@
+         },
+         port: {
+           title: 'Desktop: fixed port (recommended)',
+-          desc: 'On WeKnora Desktop, set a fixed API port (e.g. 37841) in API Info so the URL stays stable across restarts.'
++          desc: "On LinkStar Desktop, set a fixed API port (e.g. 37841) in API Info so the URL stays stable across restarts."
+         },
+         install: {
+           title: 'Install the extension',
+@@ -1037,7 +1037,7 @@
+     },
+     claw: {
+       title: 'WeKnora Skill',
+-      subtitle: 'Import documents and run hybrid retrieval (vector + keyword) via the WeKnora REST API—for uploads, URL imports, Markdown entries, and cross-KB search.',
++      subtitle: "Import documents and run hybrid retrieval (vector + keyword) via the LinkStar REST API—for uploads, URL imports, Markdown entries, and cross-KB search.",
+       capabilitiesTitle: 'Skill capabilities',
+       capabilities: {
+         upload: {
+--- a/src/i18n/locales/en-US/knowledge.ts
++++ b/src/i18n/locales/en-US/knowledge.ts
+@@ -818,7 +818,7 @@
+       systemActor: 'System',
+       actorWithAPIKey: '{actor} · API Key · {name}',
+       actorAPIKey: 'API Key · {name}',
+-      viaAssistant: 'Via WeKnora Assistant',
++      viaAssistant: "Via LinkStar Assistant",
+       knowledgeBase: 'Knowledge base',
+       countItems: '{count} items',
+       titleWithCount: '{title} and {count} more',
+--- a/src/i18n/locales/en-US/settings.ts
++++ b/src/i18n/locales/en-US/settings.ts
+@@ -96,12 +96,12 @@
+       backendDescriptions: {
+         cube: 'Self-hosted MicroVM cluster for private or on-premises deployments',
+         e2b: 'Managed MicroVM service or an E2B-compatible deployment',
+-        docker: 'Keep a long-lived container per session on this WeKnora host; scripts and files stay in that container'
++        docker: "Keep a long-lived container per session on this LinkStar host; scripts and files stay in that container"
+       },
+       dockerDisabledAlert: 'Docker sandbox is not enabled on this deployment',
+       dockerDisabledHint: 'A local docker.sock is equivalent to root on the host. For a single-machine private install, a system admin can enable it under Settings → System settings → Network security.',
+       dockerDisabledCard: 'Docker sandbox is disabled on this deployment; this config will not create containers',
+-      dockerHostRisk: 'Empty or unix:// uses the Docker daemon on the WeKnora host, which is equivalent to root on that machine. Use this only for a private single-node install. Prefer Cube or E2B when multiple workspaces share a host. Remote tcp:// endpoints require a TLS certificate directory.',
++      dockerHostRisk: "Empty or unix:// uses the Docker daemon on the LinkStar host, which is equivalent to root on that machine. Use this only for a private single-node install. Prefer Cube or E2B when multiple workspaces share a host. Remote tcp:// endpoints require a TLS certificate directory.",
+       addConfig: 'Add sandbox',
+       viewClusterGuide: 'Cluster setup guide',
+       configName: 'Config name',
+@@ -193,11 +193,11 @@
+       policySaveFailed: 'Failed to update sandbox execution policy',
+       legacyConfig: 'Deprecated',
+       namedBackendHint: 'Workspace configuration is the only runtime source. Agents without one cannot execute skill scripts.',
+-      weknoraTemplateTitle: 'WeKnora standard template',
+-      weknoraDockerImage: 'WeKnora standard image',
++      weknoraTemplateTitle: "LinkStar standard template",
++      weknoraDockerImage: "LinkStar standard image",
+       weknoraDockerImageHint: 'Each session gets its own long-lived container. Scripts, shell commands and files all share it until the session ends or the idle timeout reclaims it.',
+-      weknoraTemplateOverview: 'WeKnora provides the standard runtime. Templates are discovered after connecting and the standard one is created when missing.',
+-      weknoraTemplateDescription: 'Includes the Python, Node.js, CLI tools, workspace path, and non-root execution user expected by WeKnora skills.',
++      weknoraTemplateOverview: "LinkStar provides the standard runtime. Templates are discovered after connecting and the standard one is created when missing.",
++      weknoraTemplateDescription: "Includes the Python, Node.js, CLI tools, workspace path, and non-root execution user expected by LinkStar skills.",
+       recommendedTag: 'Recommended',
+       cardTemplateConfigured: 'Template configured',
+       cardCredentialMissing: 'API key missing',
+@@ -214,7 +214,7 @@
+       templateSelectPlaceholder: 'Connect to the cluster to load templates',
+       templateLoadHint: 'Enter the cluster connection and refresh. Missing WeKnora CLI templates are built from the official Hub image. Desktop templates are larger; create them from the row below. After changing DNS or the image, rebuild from that card.',
+       templateLoadFailed: 'Failed to load templates',
+-      standardTemplateProvisioning: 'The WeKnora standard template is being created. Refresh shortly to see its status.',
++      standardTemplateProvisioning: "The LinkStar standard template is being created. Refresh shortly to see its status.",
+       standardTemplateReplaced: 'The previous standard template was deleted and a rebuild has started. Wait until it is ready.',
+       templateNotReady: 'The selected template is not ready. Refresh and wait for the build to finish.',
+       connectionPassed: 'Connection verified. Templates below are loaded from this cluster.',
+@@ -222,21 +222,21 @@
+       templateStepHint: 'This step lists cluster templates and builds the official CLI image if it is missing. Desktop (XFCE) templates are heavier and are created only when you click Create. After changing DNS or the image, rebuild that card. You can continue after a template is ready.',
+       loadingTemplates: 'Loading templates from the cluster...',
+       templateBuildingHint: 'This template is being built. The list will refresh.',
+-      templateUntaggedHint: 'The builds finished but none carries the default tag, so sandbox creation cannot resolve this template. Delete it in E2B and refresh; WeKnora will rebuild it.',
++      templateUntaggedHint: "The builds finished but none carries the default tag, so sandbox creation cannot resolve this template. Delete it in E2B and refresh; LinkStar will rebuild it.",
+       templateFailedReason: 'Build failed: {reason}',
+       noTemplates: 'No templates were returned by this cluster.',
+-      weknoraStandardTemplate: 'WeKnora standard template',
++      weknoraStandardTemplate: "LinkStar standard template",
+       createStandardTemplate: 'Create',
+       createStandardTemplateHint: 'Built with the current connection settings, including DNS. After changing those settings, rebuild from the card.',
+-      weknoraDesktopTemplate: 'WeKnora desktop template',
++      weknoraDesktopTemplate: "LinkStar desktop template",
+       createDesktopTemplate: 'Create',
+       createDesktopTemplateHint: 'Builds an XFCE graphical desktop from the official desktop image. It is much larger than the CLI template; create it only when you need a GUI.',
+       replaceStandardTemplate: 'Rebuild',
+-      replaceStandardTemplateConfirm: 'Rebuild the WeKnora standard template with the current settings, including DNS. The previous spawnable template is not deleted until the replacement is ready.',
+-      desktopTemplateProvisioning: 'The WeKnora desktop template is being created. Refresh shortly to see its status.',
++      replaceStandardTemplateConfirm: "Rebuild the LinkStar standard template with the current settings, including DNS. The previous spawnable template is not deleted until the replacement is ready.",
++      desktopTemplateProvisioning: "The LinkStar desktop template is being created. Refresh shortly to see its status.",
+       desktopTemplateReplaced: 'The previous desktop template was deleted and a rebuild has started. Wait until it is ready. The CLI template is left untouched.',
+       desktopTemplateTag: 'Desktop',
+-      replaceDesktopTemplateConfirm: 'Rebuild the WeKnora desktop template with the current settings, including DNS. The previous spawnable desktop template is not deleted until the replacement is ready. The CLI template is left untouched.',
++      replaceDesktopTemplateConfirm: "Rebuild the LinkStar desktop template with the current settings, including DNS. The previous spawnable desktop template is not deleted until the replacement is ready. The CLI template is left untouched.",
+       templateLockedBySkills: 'This sandbox already has skills. The skill environment is bound to the current snapshot, so the runtime template cannot be changed or rebuilt. Create a new sandbox and install skills from the new template.',
+       templateLockedByInFlight: 'A skill is still installing or being removed. The runtime template cannot be changed or rebuilt until that finishes.',
+       templateUnnamed: 'Unnamed template',
+@@ -266,7 +266,7 @@
+       cubeApiKeyOptional: 'Optional — leave empty for an unauthenticated self-hosted CubeSandbox',
+       cubeApiKeyWhere: 'How to enable auth on a self-hosted cluster',
+       cubeDnsServers: 'DNS servers',
+-      cubeDnsServersHelp: 'Optional. Nameserver IPs written into the WeKnora standard template. Leave empty to use the cluster default (commonly 119.29.29.29). If UDP/53 to public resolvers is blocked, use reachable addresses from the Cube host\'s /etc/resolv.conf, excluding 10/8, 172.16/12, and 192.168/16. Existing standard templates take effect only after Rebuild on the template card.',
++      cubeDnsServersHelp: "Optional. Nameserver IPs written into the LinkStar standard template. Leave empty to use the cluster default (commonly 119.29.29.29). If UDP/53 to public resolvers is blocked, use reachable addresses from the Cube host's /etc/resolv.conf, excluding 10/8, 172.16/12, and 192.168/16. Existing standard templates take effect only after Rebuild on the template card.",
+       cubeDnsServersPlaceholder: 'e.g. 8.8.8.8, press Enter to add',
+       e2bApiKeyHelp: 'Create one on the API Keys page of the E2B dashboard; it usually starts with e2b_.',
+       e2bApiKeyWhere: 'Get an API key from the E2B dashboard',
+@@ -296,9 +296,9 @@
+       dockerHost: 'Docker daemon endpoint',
+       dockerHostHelp: 'Empty follows the local docker CLI (DOCKER_HOST or the current docker context), so you do not have to type /var/run/docker.sock. For a remote daemon use tcp://host:2376, fill in the TLS certificate directory, and turn on "allow private endpoints" for RFC1918 addresses.',
+       dockerTlsCertPath: 'TLS certificate directory',
+-      dockerTlsCertPathHelp: 'Directory on the WeKnora host holding ca.pem, cert.pem and key.pem. Required for a remote daemon; certificates are mounted by the deployment, never stored here.',
++      dockerTlsCertPathHelp: "Directory on the LinkStar host holding ca.pem, cert.pem and key.pem. Required for a remote daemon; certificates are mounted by the deployment, never stored here.",
+       dockerIdleTtl: 'Idle reclaim (seconds)',
+-      dockerIdleTtlHelp: 'The Docker daemon has no idle timeout of its own. A container that runs no command for this long is reclaimed by WeKnora and rebuilt when the session continues. Empty means 1800 seconds.',
++      dockerIdleTtlHelp: "The Docker daemon has no idle timeout of its own. A container that runs no command for this long is reclaimed by LinkStar and rebuilt when the session continues. Empty means 1800 seconds.",
+       dockerCpuLimit: 'CPU cores',
+       dockerCpuLimitHelp: 'CPU cores available to one sandbox; 0 uses the built-in default.',
+       dockerMemoryLimit: 'Memory limit (MB)',
+@@ -1093,7 +1093,7 @@
+     title: 'Sandbox secrets',
+     host: {
+       title: 'Environment variables',
+-      description: 'Personal keys for skills on this computer, not WeKnora system or deployment settings.',
++      description: "Personal keys for skills on this computer, not LinkStar system or deployment settings.",
+       helpAria: 'About environment variables',
+       introRuntimeBody: 'Injected when a skill runs on this computer. You can also provide a value in chat. Saved values are not shown again.',
+       loadFailed: 'Could not load environment variables.',
+@@ -1102,7 +1102,7 @@
+       nameInvalid: 'This name cannot be used. Reserved names (for example PATH, or names starting with WEKNORA_) are rejected.',
+       deleteConfirm: 'Delete {name}? Later runs on this computer will no longer include it.'
+     },
+-    description: 'Personal keys for skills and sandboxes, not WeKnora system or deployment settings.',
++    description: "Personal keys for skills and sandboxes, not LinkStar system or deployment settings.",
+     helpAria: 'About sandbox secrets',
+     introPersonalTitle: 'Yours only',
+     introPersonalBody: 'Injected into your own chats and runs. Other members cannot see them, and theirs will not replace yours.',
+--- a/src/i18n/locales/ja-JP/agent.ts
++++ b/src/i18n/locales/ja-JP/agent.ts
+@@ -23,7 +23,7 @@
+     }
+   },
+   assistant: {
+-    title: 'WeKnora アシスタント',
++    title: 'LinkStar 联星出海 アシスタント',
+     newConversation: '新しい会話',
+     history: '会話履歴',
+     untitledConversation: '無題の会話',
+@@ -37,10 +37,10 @@
+     },
+     welcomeTitle: '何をお手伝いしましょうか？',
+     agentWelcomeDesc: 'このエージェントの設定を確認したり、モデルを変更したり、検索可能なナレッジベースを確認できます。',
+-    welcomeDesc: 'WeKnora の使い方、ナレッジやドキュメントの整理、エージェント・ツール・自動化の設定をお手伝いします。',
++    welcomeDesc: 'LinkStar 联星出海 の使い方、ナレッジやドキュメントの整理、エージェント・ツール・自動化の設定をお手伝いします。',
+     help: {
+       label: 'アシスタントの説明',
+-      title: 'WeKnora アシスタントにできること',
++      title: 'LinkStar 联星出海 アシスタントにできること',
+       identity: 'アシスタントはあなた自身として動きます。見たり変更したりできる範囲は、このスペースでのあなたの役割までです。',
+       page: '開くと現在のページが付きます。画面の内容を整理したり、エージェントや自動化を設定したり、フォームに記入したりできます。ボタンを押したり保存したりはしません。',
+       access: '入力欄の下で権限を切り替えられます。閲覧のみ、変更前に確認、回復できる変更は自動実行。削除は必ず確認が必要で、管理者が定めた上限は超えられません。'
+@@ -256,8 +256,8 @@
+         q3: 'Is there a ready-made request example?'
+       },
+       'integration-mcpserver': {
+-        description: 'I can explain how to expose WeKnora as an MCP server, and which tools it offers.',
+-        q1: 'How do I offer WeKnora as an MCP server?',
++        description: "I can explain how to expose LinkStar as an MCP server, and which tools it offers.",
++        q1: "How do I offer LinkStar as an MCP server?",
+         q2: 'How does an external client connect?',
+         q3: 'Which tools does this server expose?'
+       },
+@@ -274,8 +274,8 @@
+         q3: 'Where does text I select in the extension get sent?'
+       },
+       'integration-claw': {
+-        description: 'I can explain how to connect WeKnora to Claw, and which skill to install.',
+-        q1: 'How do I connect WeKnora to Claw?',
++        description: "I can explain how to connect LinkStar to Claw, and which skill to install.",
++        q1: "How do I connect LinkStar to Claw?",
+         q2: 'Which skill do I need to install?',
+         q3: 'What can I do in Claw after it is connected?'
+       }
+@@ -429,7 +429,7 @@
+       documentSummary: 'このドキュメントの重要な結論は何ですか？',
+       failedDocuments: 'このナレッジベースで解析に失敗したドキュメントは？',
+       recentActivity: '最近アップロードまたは更新されたドキュメントはどれですか？',
+-      formats: 'WeKnora はどのドキュメント形式に対応していますか？',
++      formats: "LinkStar はどのドキュメント形式に対応していますか？",
+       createWiki: 'Wiki ナレッジベースの作り方は？',
+       agents: 'これらのエージェントはそれぞれどんな質問に向いていますか？',
+       messageSources: 'この回答の根拠は何ですか？',
+@@ -441,7 +441,7 @@
+       modelSetup: 'ほかにどのモデルを設定する必要がありますか？',
+       mcpSetup: 'MCP サービスを接続するには？',
+       releaseHighlights: '現在のバージョンでは主に何が変わりましたか？',
+-      gettingStarted: 'WeKnora を初めて使う場合、何から設定すればよいですか？',
++      gettingStarted: "LinkStar を初めて使う場合、何から設定すればよいですか？",
+       workflow: 'ナレッジベース、エージェント、自動化はどう組み合わせて使えますか？',
+       knowledgeOverview: 'それぞれのナレッジベースでどんな情報を探せますか？',
+       knowledgeType: 'ドキュメント、FAQ、Wiki はどう使い分ければよいですか？',
+@@ -488,9 +488,9 @@
+   automation: {
+     conversationNotice: 'この会話は自動化タスクが実行します。手動でメッセージは送信できません。保留中のリクエストは上で対応してください。',
+     title: 'オートメーション',
+-    description: 'WeKnora アシスタントがあなたに代わって定期的にタスクを実行します。結果と承認待ちの操作を通知します。',
++    description: "LinkStar アシスタントがあなたに代わって定期的にタスクを実行します。結果と承認待ちの操作を通知します。",
+     add: '新規オートメーション',
+-    addHint: 'WeKnora アシスタントに作成を頼むこともできます',
++    addHint: "LinkStar アシスタントに作成を頼むこともできます",
+     paused: '一時停止中',
+     scheduleEnded: '終了',
+     scheduleEndedHint: 'この一回限りのスケジュールは終了しました。今すぐ実行するか、実行日時を変更してから再開してください。',
+@@ -542,7 +542,7 @@
+       sections: {
+         basic: {
+           title: '基本情報',
+-          desc: 'WeKnora アシスタントがタスクを実行します。他のエージェントに委任する場合は、タスクに委任先と作業内容を記載してください。'
++          desc: "LinkStar アシスタントがタスクを実行します。他のエージェントに委任する場合は、タスクに委任先と作業内容を記載してください。"
+         },
+         schedule: {
+           title: '実行スケジュール',
+@@ -1137,7 +1137,7 @@
+     },
+     hostApproval: {
+       titleDelete: 'ファイルを削除する前に確認してください',
+-      titleDenied: 'WeKnora が次のディレクトリへのアクセスを求めています',
++      titleDenied: "LinkStar が次のディレクトリへのアクセスを求めています",
+       titleGeneric: '確認が必要です',
+       command: 'コマンド',
+       cwd: 'ディレクトリ',
+--- a/src/i18n/locales/ja-JP/auth.ts
++++ b/src/i18n/locales/ja-JP/auth.ts
+@@ -52,11 +52,11 @@
+     haveAccount: 'すでにアカウントをお持ちですか？',
+     backToLogin: 'ログインに戻る',
+     loginHint: 'ログインして続行してください。初めての方は下からアカウントを作成できます。',
+-    firstTime: 'WeKnoraは初めてですか？',
++    firstTime: 'LinkStar 联星出海は初めてですか？',
+     registerSuccess: '登録が完了しました。ログインしてください',
+     registerFailed: '登録に失敗しました',
+     subtitle: 'RAG質問応答、ReActエージェント、Wiki。LLMが支える企業向けナレッジフレームワーク',
+-    registerSubtitle: 'アカウントを作成してWeKnoraを使い始めましょう',
++    registerSubtitle: 'アカウントを作成してLinkStar 联星出海を使い始めましょう',
+     emailPlaceholder: 'メールアドレスを入力',
+     passwordPlaceholder: 'パスワードを入力',
+     confirmPasswordPlaceholder: 'パスワードを再入力',
+--- a/src/i18n/locales/ja-JP/chat.ts
++++ b/src/i18n/locales/ja-JP/chat.ts
+@@ -338,7 +338,7 @@
+     }
+   },
+   createChat: {
+-    title: 'こんにちは、WeKnoraです。あなたのナレッジを、すぐそばに',
++    title: 'こんにちは、LinkStar 联星出海です。あなたのナレッジを、すぐそばに',
+     newSessionTitle: '新しいセッション',
+     openProject: 'プロジェクトを選択',
+     clearProject: '解除',
+--- a/src/i18n/locales/ja-JP/common.ts
++++ b/src/i18n/locales/ja-JP/common.ts
+@@ -89,16 +89,16 @@
+     reopen: 'プロダクトツアー',
+     steps: {
+       assistant: {
+-        title: 'WeKnora アシスタントのご紹介',
+-        desc: 'WeKnora のバージョン、機能、設定について質問できます。現在のページをもとに、あなたの権限でエージェントの作成、定期タスクの設定、ナレッジの整理も行えます。'
++        title: 'LinkStar 联星出海 アシスタントのご紹介',
++        desc: 'LinkStar 联星出海 のバージョン、機能、設定について質問できます。現在のページをもとに、あなたの権限でエージェントの作成、定期タスクの設定、ナレッジの整理も行えます。'
+       },
+       welcome: {
+-        title: 'WeKnoraへようこそ',
++        title: 'LinkStar 联星出海へようこそ',
+         desc: '数ステップでナレッジベース、チャット、エージェントの使い方をご紹介します。「次へ」をクリックして開始してください。'
+       },
+       knowledge: {
+         title: 'ナレッジベースを作成',
+-        desc: 'すべてはここから始まります。ドキュメント、Webページ、FAQをアップロードすると、WeKnoraが自動で解析してインデックスを作成します。ここをクリックしてナレッジベースを開いてください。'
++        desc: 'すべてはここから始まります。ドキュメント、Webページ、FAQをアップロードすると、LinkStar 联星出海が自動で解析してインデックスを作成します。ここをクリックしてナレッジベースを開いてください。'
+       },
+       chat: {
+         title: 'AIチャットを開始',
+--- a/src/i18n/locales/ja-JP/datasource.ts
++++ b/src/i18n/locales/ja-JP/datasource.ts
+@@ -212,7 +212,7 @@
+     welcomeMessageDesc: '訪問者が最初のメッセージを送る前に埋め込みチャットに表示されます。空欄にすると非表示になります',
+     showSuggestedQuestions: '質問候補',
+     showSuggestedQuestionsDesc: '訪問者の最初のメッセージの前に、エージェント設定と連携ナレッジベースをもとにした質問候補を表示します',
+-    originsHint: 'WeKnora の URL（B）ではなく、埋め込みを許可するホストサイト（A）を入力します。1 行に 1 つの Origin（例: https://shop.example.com）。1 件以上必須。*.example.com に対応。',
++    originsHint: "LinkStar の URL（B）ではなく、埋め込みを許可するホストサイト（A）を入力します。1 行に 1 つの Origin（例: https://shop.example.com）。1 件以上必須。*.example.com に対応。",
+     originsRequired: '許可オリジンを1件以上入力してください',
+     originsInvalid: '無効なオリジン: {origin}',
+     originsWildcardProd: '本番環境ではワイルドカードのオリジン「*」は使用できません',
+@@ -271,7 +271,7 @@
+     allowFileUploadDesc: '有効にすると、訪問者は画像やドキュメントの添付をアップロードできます。紐付けたエージェントが画像アップロードに対応している必要があります。',
+     webhookUrl: 'Webhook URL',
+     webhookUrlPlaceholder: 'https://your-server.example.com/weknora/embed-events',
+-    webhookUrlDesc: '任意。WeKnoraがmessage_sent / message_receivedイベントをこのHTTPSエンドポイントにPOSTします。',
++    webhookUrlDesc: "任意。LinkStarがmessage_sent / message_receivedイベントをこのHTTPSエンドポイントにPOSTします。",
+     webhookSecret: 'Webhookシークレット',
+     webhookSecretPlaceholder: 'HMAC-SHA256シークレット（X-WeKnora-Signatureヘッダー）',
+     webhookSecretKeep: '空欄のままにすると保存済みのシークレットを維持します',
+@@ -902,14 +902,14 @@
+       directWarning: 'ユーザIDの直接指定は、呼び出し元が渡すヘッダーを信頼します。信頼できるサーバ間通信でのみ使用してください。',
+       directWarningDetail: 'APIキーを持つ人であれば誰でもユーザIDヘッダーを書き換えて他の外部ユーザになりすまし、そのユーザのMCP OAuth認可を再利用・乗っ取ることができます。ブラウザや信頼できないクライアントからは使用せず、エンドユーザ向けアプリでは署名付きトークンを使用してください。',
+       signedRecommended: 'ユーザ向けアプリに推奨: 自社バックエンドで外部ユーザ用に有効期間の短いHS256 JWTを発行します。',
+-      signedFlowDetail: 'HMACシークレットはWeKnoraと信頼できる自社バックエンドにのみ保存し、リクエストに含めたりブラウザに配布したりしないでください。リクエストヘッダーで送るのは、そのシークレットで署名したJWT文字列（発行ごと、または有効期限切れ後に変わります）であり、シークレット自体ではありません。JWTにはsub（外部ユーザID）、tenant_id、aud=weknora、exp（有効期間は最大24時間）を含める必要があります。',
++      signedFlowDetail: "HMACシークレットはLinkStarと信頼できる自社バックエンドにのみ保存し、リクエストに含めたりブラウザに配布したりしないでください。リクエストヘッダーで送るのは、そのシークレットで署名したJWT文字列（発行ごと、または有効期限切れ後に変わります）であり、シークレット自体ではありません。JWTにはsub（外部ユーザID）、tenant_id、aud=weknora、exp（有効期間は最大24時間）を含める必要があります。",
+       directHeader: 'ユーザIDヘッダー',
+       requireDirectHeader: 'ユーザIDヘッダーを必須にする',
+       requireDirectHeaderDesc: '有効にすると、ユーザIDヘッダーのないAPIキーリクエストは拒否されます。無効の場合、すべてのリクエストはユーザを区別せずワークスペース全体として扱われます。',
+       tokenHeader: 'トークンヘッダー',
+       tokenHeaderDesc: 'クライアントはバックエンドで署名したJWTをこの固定ヘッダーで送信します。',
+       hmacSecret: 'HMACシークレット',
+-      hmacSecretDesc: 'WeKnoraに保存されているものと同じシークレットです。JWTの署名のためバックエンドでのみ使用し、リクエストヘッダーとして送信しないでください。',
++      hmacSecretDesc: "LinkStarに保存されているものと同じシークレットです。JWTの署名のためバックエンドでのみ使用し、リクエストヘッダーとして送信しないでください。",
+       secretConfigured: 'シークレットは設定済みです（再表示されません）。ローテーションするには新しい値を入力してください',
+       secretSavedCopyHint: 'シークレットを保存しました。このページを離れると再表示できないため、今すぐバックエンドにコピーしてください。',
+       generateSecret: 'シークレットを生成',
+@@ -983,7 +983,7 @@
+     },
+     chrome: {
+       title: 'ナレッジアシスタント',
+-      subtitle: 'セルフホスト版WeKnora向け: ブラウジング中にサイドバーで質問したり、Webページをクリップしたり、Markdownメモをナレッジベースに保存したりできます。',
++      subtitle: "セルフホスト版LinkStar向け: ブラウジング中にサイドバーで質問したり、Webページをクリップしたり、Markdownメモをナレッジベースに保存したりできます。",
+       capabilitiesTitle: '主な機能',
+       capabilities: {
+         qa: {
+@@ -1017,7 +1017,7 @@
+         },
+         port: {
+           title: 'デスクトップ版: 固定ポートの設定（推奨）',
+-          desc: 'WeKnoraデスクトップ版では、API情報で固定ポート（例: 37841）を設定すると、再起動してもURLが変わりません。'
++          desc: "LinkStarデスクトップ版では、API情報で固定ポート（例: 37841）を設定すると、再起動してもURLが変わりません。"
+         },
+         install: {
+           title: '拡張機能をインストール',
+@@ -1037,7 +1037,7 @@
+     },
+     claw: {
+       title: 'WeKnora Skill',
+-      subtitle: 'WeKnora REST API経由でドキュメントをインポートし、ハイブリッド検索（ベクトル＋キーワード）を実行します。ファイルのアップロード、URLインポート、Markdownでの登録、ナレッジベース横断検索に対応します。',
++      subtitle: "LinkStar REST API経由でドキュメントをインポートし、ハイブリッド検索（ベクトル＋キーワード）を実行します。ファイルのアップロード、URLインポート、Markdownでの登録、ナレッジベース横断検索に対応します。",
+       capabilitiesTitle: 'スキルの機能',
+       capabilities: {
+         upload: {
+--- a/src/i18n/locales/ja-JP/knowledge.ts
++++ b/src/i18n/locales/ja-JP/knowledge.ts
+@@ -818,7 +818,7 @@
+       systemActor: 'システム',
+       actorWithAPIKey: '{actor} · API Key · {name}',
+       actorAPIKey: 'API Key · {name}',
+-      viaAssistant: 'WeKnora アシスタント経由',
++      viaAssistant: "LinkStar アシスタント経由",
+       knowledgeBase: 'ナレッジベース',
+       countItems: '{count}件',
+       titleWithCount: '{title}ほか{count}件',
+--- a/src/i18n/locales/ja-JP/settings.ts
++++ b/src/i18n/locales/ja-JP/settings.ts
+@@ -96,12 +96,12 @@
+       backendDescriptions: {
+         cube: 'プライベート環境やオンプレミス向けのセルフホストMicroVMクラスタ',
+         e2b: 'マネージドMicroVMサービス、またはE2B互換のデプロイ',
+-        docker: 'このWeKnoraホスト上でセッションごとに長時間稼働するコンテナを保持します。スクリプトとファイルはそのコンテナ内に残ります'
++        docker: "このLinkStarホスト上でセッションごとに長時間稼働するコンテナを保持します。スクリプトとファイルはそのコンテナ内に残ります"
+       },
+       dockerDisabledAlert: 'このデプロイではDockerサンドボックスが有効になっていません',
+       dockerDisabledHint: 'ローカルのdocker.sockはホスト上のroot権限に相当します。単一マシンのプライベート環境では、システム管理者が「設定 → システム設定 → ネットワークセキュリティ」から有効化できます。',
+       dockerDisabledCard: 'このデプロイではDockerサンドボックスが無効です。この設定ではコンテナは作成されません',
+-      dockerHostRisk: '空欄またはunix://を指定するとWeKnoraホストのDockerデーモンを使用します。これはそのマシンのroot権限に相当します。単一ノードのプライベート環境でのみ使用してください。複数のワークスペースがホストを共有する場合はCubeまたはE2Bを推奨します。リモートのtcp://エンドポイントにはTLS証明書ディレクトリが必要です。',
++      dockerHostRisk: "空欄またはunix://を指定するとLinkStarホストのDockerデーモンを使用します。これはそのマシンのroot権限に相当します。単一ノードのプライベート環境でのみ使用してください。複数のワークスペースがホストを共有する場合はCubeまたはE2Bを推奨します。リモートのtcp://エンドポイントにはTLS証明書ディレクトリが必要です。",
+       addConfig: 'サンドボックスを追加',
+       viewClusterGuide: 'クラスタ構築ガイド',
+       configName: '設定名',
+@@ -193,11 +193,11 @@
+       policySaveFailed: 'サンドボックス実行ポリシーの更新に失敗しました',
+       legacyConfig: '非推奨',
+       namedBackendHint: 'ワークスペース設定が唯一のランタイムの供給元です。設定のないエージェントはスキルスクリプトを実行できません。',
+-      weknoraTemplateTitle: 'WeKnora標準テンプレート',
+-      weknoraDockerImage: 'WeKnora標準イメージ',
++      weknoraTemplateTitle: "LinkStar標準テンプレート",
++      weknoraDockerImage: "LinkStar標準イメージ",
+       weknoraDockerImageHint: 'セッションごとに専用の長時間稼働コンテナが割り当てられます。スクリプト、シェルコマンド、ファイルはすべてこのコンテナを共有し、セッション終了またはアイドルタイムアウトによる回収まで保持されます。',
+-      weknoraTemplateOverview: 'WeKnoraが標準ランタイムを提供します。テンプレートは接続後に検出され、存在しない場合は標準テンプレートが作成されます。',
+-      weknoraTemplateDescription: 'WeKnoraのスキルが必要とするPython、Node.js、CLIツール、ワークスペースパス、非root実行ユーザが含まれます。',
++      weknoraTemplateOverview: "LinkStarが標準ランタイムを提供します。テンプレートは接続後に検出され、存在しない場合は標準テンプレートが作成されます。",
++      weknoraTemplateDescription: "LinkStarのスキルが必要とするPython、Node.js、CLIツール、ワークスペースパス、非root実行ユーザが含まれます。",
+       recommendedTag: '推奨',
+       cardTemplateConfigured: 'テンプレート設定済み',
+       cardCredentialMissing: 'APIキー未設定',
+@@ -214,7 +214,7 @@
+       templateSelectPlaceholder: 'クラスタに接続してテンプレートを読み込んでください',
+       templateLoadHint: 'クラスタの接続情報を入力して更新してください。公式のCLIテンプレートがない場合はHubイメージから自動構築します。デスクトップテンプレートはサイズが大きいため、下の行から個別に作成してください。DNSやイメージを変更した場合は、該当カードから再構築してください。',
+       templateLoadFailed: 'テンプレートの読み込みに失敗しました',
+-      standardTemplateProvisioning: 'WeKnora標準テンプレートを作成しています。しばらくしてから更新してステータスを確認してください。',
++      standardTemplateProvisioning: "LinkStar標準テンプレートを作成しています。しばらくしてから更新してステータスを確認してください。",
+       standardTemplateReplaced: '以前の標準テンプレートを削除し、再構築を開始しました。完了までお待ちください。',
+       templateNotReady: '選択したテンプレートは準備ができていません。更新してビルドの完了をお待ちください。',
+       connectionPassed: '接続を確認しました。以下のテンプレートはこのクラスタから読み込まれています。',
+@@ -222,21 +222,21 @@
+       templateStepHint: 'このステップではクラスタのテンプレートを表示し、公式のCLIイメージがなければHubから構築します。デスクトップ（XFCE）テンプレートはサイズが大きいため、「作成」を押したときだけ構築します。DNSやイメージを変更した場合は該当カードから「再構築」してください。テンプレートの準備ができたら次へ進めます。',
+       loadingTemplates: 'クラスタからテンプレートを読み込み中...',
+       templateBuildingHint: 'テンプレートをビルド中です。このリストは自動的に更新されます。',
+-      templateUntaggedHint: 'ビルドは完了しましたが、デフォルトタグが付いたものがないため、サンドボックス作成時にこのテンプレートを解決できません。E2Bで削除して更新すると、WeKnoraが再構築します。',
++      templateUntaggedHint: "ビルドは完了しましたが、デフォルトタグが付いたものがないため、サンドボックス作成時にこのテンプレートを解決できません。E2Bで削除して更新すると、LinkStarが再構築します。",
+       templateFailedReason: 'ビルドに失敗しました: {reason}',
+       noTemplates: 'このクラスタからテンプレートが返されませんでした。',
+-      weknoraStandardTemplate: 'WeKnora標準テンプレート',
++      weknoraStandardTemplate: "LinkStar標準テンプレート",
+       createStandardTemplate: '作成',
+       createStandardTemplateHint: 'DNSを含む現在の接続設定でビルドされます。設定を変更した場合は、カードから再構築してください。',
+-      weknoraDesktopTemplate: 'WeKnoraデスクトップテンプレート',
++      weknoraDesktopTemplate: "LinkStarデスクトップテンプレート",
+       createDesktopTemplate: '作成',
+       createDesktopTemplateHint: '公式デスクトップイメージからXFCEグラフィカルデスクトップを構築します。CLIテンプレートよりはるかに大きいため、GUIが必要なときだけ作成してください。',
+       replaceStandardTemplate: '再構築',
+-      replaceStandardTemplateConfirm: 'DNSを含む現在の設定でWeKnora標準テンプレートを再構築します。既存の起動可能なテンプレートは、新しいテンプレートの準備が整うまで削除されません。',
+-      desktopTemplateProvisioning: 'WeKnoraデスクトップテンプレートを作成しています。しばらくしてから更新してステータスを確認してください。',
++      replaceStandardTemplateConfirm: "DNSを含む現在の設定でLinkStar標準テンプレートを再構築します。既存の起動可能なテンプレートは、新しいテンプレートの準備が整うまで削除されません。",
++      desktopTemplateProvisioning: "LinkStarデスクトップテンプレートを作成しています。しばらくしてから更新してステータスを確認してください。",
+       desktopTemplateReplaced: '以前のデスクトップテンプレートを削除し、再構築を開始しました。完了までお待ちください。CLIテンプレートは変更しません。',
+       desktopTemplateTag: 'デスクトップ',
+-      replaceDesktopTemplateConfirm: 'DNSを含む現在の設定でWeKnoraデスクトップテンプレートを再構築します。既存の起動可能なデスクトップテンプレートは、新しいテンプレートの準備が整うまで削除されません。CLIテンプレートは変更しません。',
++      replaceDesktopTemplateConfirm: "DNSを含む現在の設定でLinkStarデスクトップテンプレートを再構築します。既存の起動可能なデスクトップテンプレートは、新しいテンプレートの準備が整うまで削除されません。CLIテンプレートは変更しません。",
+       templateLockedBySkills: 'このサンドボックスにはすでにスキルがあります。スキル環境は現在のスナップショットに紐づいているため、ランタイムテンプレートの変更や再構築はできません。新しいサンドボックスを作成し、新しいテンプレートからスキルをインストールしてください。',
+       templateLockedByInFlight: 'スキルのインストールまたは削除が進行中です。完了するまでランタイムテンプレートの変更や再構築はできません。',
+       templateUnnamed: '無題のテンプレート',
+@@ -266,7 +266,7 @@
+       cubeApiKeyOptional: '任意。認証なしのセルフホストCubeSandboxでは空欄のままにしてください',
+       cubeApiKeyWhere: 'セルフホストクラスタで認証を有効にする方法',
+       cubeDnsServers: 'DNSサーバ',
+-      cubeDnsServersHelp: '任意。WeKnora標準テンプレートに書き込まれるネームサーバのIPです。空欄の場合はクラスタのデフォルト（通常は119.29.29.29）を使用します。パブリックリゾルバへのUDP/53がブロックされている場合は、Cubeホストの/etc/resolv.confから到達可能なアドレス（10/8、172.16/12、192.168/16を除く）を指定してください。既存の標準テンプレートには、テンプレートカードで「再構築」を実行した後にのみ反映されます。',
++      cubeDnsServersHelp: "任意。LinkStar標準テンプレートに書き込まれるネームサーバのIPです。空欄の場合はクラスタのデフォルト（通常は119.29.29.29）を使用します。パブリックリゾルバへのUDP/53がブロックされている場合は、Cubeホストの/etc/resolv.confから到達可能なアドレス（10/8、172.16/12、192.168/16を除く）を指定してください。既存の標準テンプレートには、テンプレートカードで「再構築」を実行した後にのみ反映されます。",
+       cubeDnsServersPlaceholder: '例: 8.8.8.8（Enterで追加）',
+       e2bApiKeyHelp: 'E2BダッシュボードのAPI Keysページで作成します。通常はe2b_で始まります。',
+       e2bApiKeyWhere: 'E2BダッシュボードでAPIキーを取得',
+@@ -296,9 +296,9 @@
+       dockerHost: 'Dockerデーモンのエンドポイント',
+       dockerHostHelp: '空欄の場合はローカルのdocker CLI（DOCKER_HOSTまたは現在のdockerコンテキスト）に従うため、/var/run/docker.sockを入力する必要はありません。リモートデーモンを使う場合はtcp://host:2376を指定してTLS証明書ディレクトリを入力し、RFC1918アドレスでは「プライベートエンドポイントを許可」を有効にしてください。',
+       dockerTlsCertPath: 'TLS証明書ディレクトリ',
+-      dockerTlsCertPathHelp: 'WeKnoraホスト上でca.pem、cert.pem、key.pemを格納しているディレクトリです。リモートデーモンでは必須です。証明書はデプロイ側でマウントされ、ここには保存されません。',
++      dockerTlsCertPathHelp: "LinkStarホスト上でca.pem、cert.pem、key.pemを格納しているディレクトリです。リモートデーモンでは必須です。証明書はデプロイ側でマウントされ、ここには保存されません。",
+       dockerIdleTtl: 'アイドル回収（秒）',
+-      dockerIdleTtlHelp: 'Dockerデーモン自体にはアイドルタイムアウトがありません。この時間コマンドが実行されなかったコンテナはWeKnoraが回収し、セッションが続く場合は再作成します。空欄の場合は1800秒です。',
++      dockerIdleTtlHelp: "Dockerデーモン自体にはアイドルタイムアウトがありません。この時間コマンドが実行されなかったコンテナはLinkStarが回収し、セッションが続く場合は再作成します。空欄の場合は1800秒です。",
+       dockerCpuLimit: 'CPUコア数の上限',
+       dockerCpuLimitHelp: 'サンドボックス1つが使用できるCPUコア数です。0の場合は組み込みのデフォルトを使用します。',
+       dockerMemoryLimit: 'メモリ上限（MB）',
+@@ -1093,7 +1093,7 @@
+     title: 'サンドボックスのシークレット',
+     host: {
+       title: '環境変数',
+-      description: 'このコンピューター上のスキルで使う個人用のキーです。WeKnoraのシステム設定やデプロイ設定ではありません。',
++      description: "このコンピューター上のスキルで使う個人用のキーです。LinkStarのシステム設定やデプロイ設定ではありません。",
+       helpAria: '環境変数について',
+       introRuntimeBody: 'スキルがこのコンピューターで動くときに注入されます。対話中にその場で渡すこともできます。保存後は平文を再表示しません。',
+       loadFailed: '環境変数を読み込めませんでした。',
+@@ -1102,7 +1102,7 @@
+       nameInvalid: 'この名前は使えません。予約名（PATH や WEKNORA_ で始まる名前）は受け付けません。',
+       deleteConfirm: '{name} を削除しますか？これ以降、このコンピューターでの実行には含まれません。'
+     },
+-    description: 'スキルとサンドボックスで使う個人用のキーです。WeKnoraのシステム設定やデプロイ設定ではありません。',
++    description: "スキルとサンドボックスで使う個人用のキーです。LinkStarのシステム設定やデプロイ設定ではありません。",
+     helpAria: 'サンドボックスのシークレットについて',
+     introPersonalTitle: 'あなただけのもの',
+     introPersonalBody: 'あなた自身のチャットや実行にのみ注入されます。他のメンバーからは見えず、他のメンバーの値があなたの値を上書きすることもありません。',
+--- a/src/i18n/locales/ko-KR/agent.ts
++++ b/src/i18n/locales/ko-KR/agent.ts
+@@ -1,6 +1,6 @@
+ export default {
+   assistant: {
+-    title: 'WeKnora 어시스턴트',
++    title: 'LinkStar 联星出海 어시스턴트',
+     newConversation: '새 대화',
+     history: '대화 기록',
+     untitledConversation: '제목 없는 대화',
+@@ -14,10 +14,10 @@
+     },
+     welcomeTitle: '무엇을 도와드릴까요?',
+     agentWelcomeDesc: '이 에이전트의 설정을 확인하고, 모델을 변경하거나 검색할 수 있는 지식 베이스를 확인할 수 있습니다.',
+-    welcomeDesc: 'WeKnora 사용법을 안내하고, 지식과 문서를 정리하며, 에이전트·도구·자동화 설정을 도와드릴 수 있습니다.',
++    welcomeDesc: 'LinkStar 联星出海 사용법을 안내하고, 지식과 문서를 정리하며, 에이전트·도구·자동화 설정을 도와드릴 수 있습니다.',
+     help: {
+       label: '어시스턴트 설명',
+-      title: 'WeKnora 어시스턴트가 할 수 있는 일',
++      title: 'LinkStar 联星出海 어시스턴트가 할 수 있는 일',
+       identity: '어시스턴트는 사용자 본인으로 동작합니다. 보고 수정할 수 있는 범위는 이 공간에서 가진 역할과 같으며, 그 권한을 넘지 않습니다.',
+       page: '열면 현재 페이지가 함께 붙습니다. 화면의 내용을 정리하고, 에이전트와 자동화를 설정하거나, 양식을 대신 채울 수 있습니다. 버튼을 누르거나 저장하지는 않습니다.',
+       access: '입력창 아래에서 권한을 바꿀 수 있습니다. 읽기 전용, 수정 전 확인, 되돌릴 수 있는 수정은 자동 실행. 삭제는 항상 확인이 필요하며, 관리자가 정한 상한은 넘을 수 없습니다.'
+@@ -233,8 +233,8 @@
+         q3: 'Is there a ready-made request example?'
+       },
+       'integration-mcpserver': {
+-        description: 'I can explain how to expose WeKnora as an MCP server, and which tools it offers.',
+-        q1: 'How do I offer WeKnora as an MCP server?',
++        description: "I can explain how to expose LinkStar as an MCP server, and which tools it offers.",
++        q1: "How do I offer LinkStar as an MCP server?",
+         q2: 'How does an external client connect?',
+         q3: 'Which tools does this server expose?'
+       },
+@@ -251,8 +251,8 @@
+         q3: 'Where does text I select in the extension get sent?'
+       },
+       'integration-claw': {
+-        description: 'I can explain how to connect WeKnora to Claw, and which skill to install.',
+-        q1: 'How do I connect WeKnora to Claw?',
++        description: "I can explain how to connect LinkStar to Claw, and which skill to install.",
++        q1: "How do I connect LinkStar to Claw?",
+         q2: 'Which skill do I need to install?',
+         q3: 'What can I do in Claw after it is connected?'
+       }
+@@ -406,7 +406,7 @@
+       documentSummary: '이 문서의 핵심 결론은 무엇인가요?',
+       failedDocuments: '이 지식 베이스에서 파싱에 실패한 문서는?',
+       recentActivity: '최근에 업로드되거나 수정된 문서는 무엇인가요?',
+-      formats: 'WeKnora는 어떤 문서 형식을 지원하나요?',
++      formats: "LinkStar는 어떤 문서 형식을 지원하나요?",
+       createWiki: 'Wiki 지식 베이스는 어떻게 만드나요?',
+       agents: '이 에이전트들은 각각 어떤 질문에 적합한가요?',
+       messageSources: '이 답변의 근거는 무엇인가요?',
+@@ -418,7 +418,7 @@
+       modelSetup: '어떤 모델을 더 설정해야 하나요?',
+       mcpSetup: 'MCP 서비스는 어떻게 연결하나요?',
+       releaseHighlights: '현재 버전에서 주로 무엇이 바뀌었나요?',
+-      gettingStarted: 'WeKnora를 처음 사용할 때 무엇부터 설정해야 하나요?',
++      gettingStarted: "LinkStar를 처음 사용할 때 무엇부터 설정해야 하나요?",
+       workflow: '지식 베이스, 에이전트, 자동화를 어떻게 함께 활용하나요?',
+       knowledgeOverview: '각 지식 베이스에서 어떤 내용을 찾을 수 있나요?',
+       knowledgeType: '문서, FAQ, Wiki는 어떻게 구분해서 사용하나요?',
+@@ -488,9 +488,9 @@
+   automation: {
+     conversationNotice: '자동화 작업이 실행하는 대화입니다. 메시지를 직접 보낼 수 없습니다. 대기 중인 요청은 위에서 처리하세요.',
+     title: '자동화',
+-    description: 'WeKnora 도우미가 예약된 시간에 사용자를 대신해 작업을 실행합니다. 결과와 승인 대기 항목을 알려드립니다.',
++    description: "LinkStar 도우미가 예약된 시간에 사용자를 대신해 작업을 실행합니다. 결과와 승인 대기 항목을 알려드립니다.",
+     add: '새 자동화',
+-    addHint: 'WeKnora 어시스턴트에게 만들어 달라고 할 수도 있습니다',
++    addHint: "LinkStar 어시스턴트에게 만들어 달라고 할 수도 있습니다",
+     paused: '일시 중지됨',
+     scheduleEnded: '종료됨',
+     scheduleEndedHint: '일회성 일정이 종료되었습니다. 지금 실행하거나 실행 시간을 변경한 후 재개하세요.',
+@@ -542,7 +542,7 @@
+       sections: {
+         basic: {
+           title: '기본 정보',
+-          desc: 'WeKnora 도우미가 작업을 실행합니다. 다른 에이전트에 위임하려면 작업에 에이전트와 맡길 일을 명시하세요.'
++          desc: "LinkStar 도우미가 작업을 실행합니다. 다른 에이전트에 위임하려면 작업에 에이전트와 맡길 일을 명시하세요."
+         },
+         schedule: {
+           title: '실행 시간',
+@@ -1682,7 +1682,7 @@
+     },
+     hostApproval: {
+       titleDelete: '파일을 삭제하기 전에 확인이 필요합니다',
+-      titleDenied: 'WeKnora가 다음 디렉터리에 접근하려고 합니다',
++      titleDenied: "LinkStar가 다음 디렉터리에 접근하려고 합니다",
+       titleGeneric: '확인이 필요합니다',
+       command: '명령',
+       cwd: '디렉터리',
+--- a/src/i18n/locales/ko-KR/auth.ts
++++ b/src/i18n/locales/ko-KR/auth.ts
+@@ -712,11 +712,11 @@
+     haveAccount: '이미 계정이 있으신가요?',
+     backToLogin: '로그인으로 돌아가기',
+     loginHint: '로그인하여 계속하세요. 처음이시라면 아래에서 계정을 만드세요.',
+-    firstTime: 'WeKnora가 처음이신가요?',
++    firstTime: 'LinkStar 联星出海가 처음이신가요?',
+     registerSuccess: '가입이 완료되었습니다. 로그인해주세요',
+     registerFailed: '가입 실패',
+     subtitle: 'RAG Q&A, ReAct 에이전트, Wiki 지식베이스 — 대규모 언어 모델 기반 엔터프라이즈 지식 프레임워크',
+-    registerSubtitle: '계정을 만들고 WeKnora를 시작하세요',
++    registerSubtitle: '계정을 만들고 LinkStar 联星出海를 시작하세요',
+     emailPlaceholder: '이메일 주소 입력',
+     passwordPlaceholder: '비밀번호 입력',
+     confirmPasswordPlaceholder: '비밀번호 다시 입력',
+--- a/src/i18n/locales/ko-KR/chat.ts
++++ b/src/i18n/locales/ko-KR/chat.ts
+@@ -360,7 +360,7 @@
+     attachmentStillProcessing: '첨부 파일 {name}을(를) 아직 분석 중입니다'
+   },
+   createChat: {
+-    title: '안녕하세요, WeKnora입니다 — 당신의 지식을 손끝에',
++    title: '안녕하세요, LinkStar 联星出海입니다 — 당신의 지식을 손끝에',
+     newSessionTitle: '새 세션',
+     openProject: '프로젝트 선택',
+     clearProject: '바인딩 해제',
+--- a/src/i18n/locales/ko-KR/common.ts
++++ b/src/i18n/locales/ko-KR/common.ts
+@@ -601,8 +601,8 @@
+     reopen: '사용 가이드',
+     steps: {
+       assistant: {
+-        title: 'WeKnora 어시스턴트를 만나보세요',
+-        desc: 'WeKnora의 버전, 기능, 설정에 대해 질문할 수 있습니다. 현재 페이지를 바탕으로 사용자의 권한 내에서 에이전트를 만들고, 작업을 예약하고, 지식을 정리할 수도 있습니다.'
++        title: 'LinkStar 联星出海 어시스턴트를 만나보세요',
++        desc: 'LinkStar 联星出海의 버전, 기능, 설정에 대해 질문할 수 있습니다. 현재 페이지를 바탕으로 사용자의 권한 내에서 에이전트를 만들고, 작업을 예약하고, 지식을 정리할 수도 있습니다.'
+       },
+       done: {
+         title: '준비 완료',
+@@ -626,10 +626,10 @@
+       },
+       knowledge: {
+         title: '지식 베이스 만들기',
+-        desc: '모든 것의 시작점입니다. 문서, 웹페이지, FAQ를 업로드하면 WeKnora가 자동으로 분석하고 색인합니다. 여기를 클릭해 지식 베이스로 이동하세요.'
++        desc: '모든 것의 시작점입니다. 문서, 웹페이지, FAQ를 업로드하면 LinkStar 联星出海가 자동으로 분석하고 색인합니다. 여기를 클릭해 지식 베이스로 이동하세요.'
+       },
+       welcome: {
+-        title: 'WeKnora에 오신 것을 환영합니다',
++        title: 'LinkStar 联星出海에 오신 것을 환영합니다',
+         desc: '몇 단계만으로 지식 베이스, 대화, 에이전트의 핵심 사용법을 안내합니다. \'다음\'을 눌러 시작하세요.'
+       }
+     }
+--- a/src/i18n/locales/ko-KR/datasource.ts
++++ b/src/i18n/locales/ko-KR/datasource.ts
+@@ -198,7 +198,7 @@
+     filterAllAgents: '전체 에이전트',
+     claw: {
+       title: 'WeKnora Skill',
+-      subtitle: 'WeKnora REST API로 문서를 가져오고 하이브리드 검색(벡터+키워드)을 수행합니다. 파일/URL/Markdown 업로드 및 검색에 사용.',
++      subtitle: "LinkStar REST API로 문서를 가져오고 하이브리드 검색(벡터+키워드)을 수행합니다. 파일/URL/Markdown 업로드 및 검색에 사용.",
+       capabilitiesTitle: 'Skill 기능',
+       stepsTitle: '구성 단계',
+       openApiSettings: 'API 정보 열기',
+@@ -252,7 +252,7 @@
+     },
+     chrome: {
+       title: '지식 관리 어시스턴트',
+-      subtitle: '자체 호스팅 WeKnora와 함께: 사이드바에서 질문하고, 웹 페이지를 클리핑하며, Markdown 메모를 지식베이스에 저장하세요.',
++      subtitle: "자체 호스팅 LinkStar와 함께: 사이드바에서 질문하고, 웹 페이지를 클리핑하며, Markdown 메모를 지식베이스에 저장하세요.",
+       capabilitiesTitle: '핵심 기능',
+       stepsTitle: '구성 단계',
+       openApiSettings: 'API 정보 열기',
+@@ -272,7 +272,7 @@
+         },
+         port: {
+           title: '데스크톱: 고정 포트(권장)',
+-          desc: 'WeKnora 데스크톱에서는 API 정보에서 고정 포트(예: 37841)를 설정하세요.'
++          desc: "LinkStar 데스크톱에서는 API 정보에서 고정 포트(예: 37841)를 설정하세요."
+         },
+         api: {
+           title: 'API 자격 증명',
+@@ -408,14 +408,14 @@
+       directWarning: '직접 사용자 ID 모드는 요청 헤더를 신뢰합니다. 신뢰된 서버 간 호출에만 사용하세요.',
+       directWarningDetail: 'API Key를 가진 호출자는 사용자 ID 헤더를 바꿔 다른 외부 사용자를 가장하고 해당 사용자의 MCP OAuth 인증을 공유하거나 탈취할 수 있습니다. 브라우저나 신뢰할 수 없는 클라이언트에는 사용하지 마세요. 최종 사용자 앱에는 서명 토큰을 사용하세요.',
+       signedRecommended: '사용자 대상 앱에 권장: 비즈니스 백엔드가 외부 사용자용 단기 HS256 JWT를 서명합니다.',
+-      signedFlowDetail: 'HMAC secret은 WeKnora와 신뢰할 수 있는 백엔드에만 보관하세요. 요청에 넣거나 브라우저에 배포하지 마세요. 요청 헤더에는 secret이 아니라 해당 secret으로 서명한 JWT 문자열을 넣습니다(발급마다 또는 만료 후 변경). JWT에는 sub(외부 사용자 ID), tenant_id, aud=weknora, exp(최대 24시간)가 필요합니다.',
++      signedFlowDetail: "HMAC secret은 LinkStar와 신뢰할 수 있는 백엔드에만 보관하세요. 요청에 넣거나 브라우저에 배포하지 마세요. 요청 헤더에는 secret이 아니라 해당 secret으로 서명한 JWT 문자열을 넣습니다(발급마다 또는 만료 후 변경). JWT에는 sub(외부 사용자 ID), tenant_id, aud=weknora, exp(최대 24시간)가 필요합니다.",
+       directHeader: '사용자 ID 헤더',
+       requireDirectHeader: '사용자 ID 헤더 필수',
+       requireDirectHeaderDesc: '켜면 사용자 ID 헤더가 없는 API Key 요청을 거부하고, 끄면 워크스페이스 전체로 통일 처리하며 개별 사용자를 구분하지 않습니다.',
+       tokenHeader: '토큰 헤더',
+       tokenHeaderDesc: '클라이언트는 이 고정 헤더에 백엔드가 서명한 JWT를 전달합니다.',
+       hmacSecret: 'HMAC secret',
+-      hmacSecretDesc: 'WeKnora에 저장된 것과 동일한 secret. 백엔드에서 JWT 서명에만 사용하며 요청 헤더로 보내지 않습니다.',
++      hmacSecretDesc: "LinkStar에 저장된 것과 동일한 secret. 백엔드에서 JWT 서명에만 사용하며 요청 헤더로 보내지 않습니다.",
+       secretConfigured: 'Secret configured (not shown again); enter a new value to rotate',
+       secretSavedCopyHint: 'Secret saved. Copy it to your backend now — you will not be able to view it again after leaving this page.',
+       generateSecret: 'Secret 생성',
+@@ -997,7 +997,7 @@
+     welcomeMessageDesc: '방문자가 임베드 채팅을 열고 첫 메시지를 보내기 전에 표시됩니다. 비우면 표시하지 않습니다',
+     showSuggestedQuestions: '추천 질문',
+     showSuggestedQuestionsDesc: '방문자 첫 메시지 전에 빠른 질문을 표시합니다(에이전트 설정 및 연결된 지식베이스에서 가져옴)',
+-    originsHint: 'WeKnora 주소(B)가 아닌 임베드를 허용할 호스트 웹사이트(A)를 입력하세요. 한 줄에 하나의 Origin(예: https://shop.example.com), 최소 1개. *.example.com 지원.',
++    originsHint: "LinkStar 주소(B)가 아닌 임베드를 허용할 호스트 웹사이트(A)를 입력하세요. 한 줄에 하나의 Origin(예: https://shop.example.com), 최소 1개. *.example.com 지원.",
+     originsRequired: '허용 도메인을 최소 1개 입력하세요',
+     originsInvalid: '잘못된 도메인: {origin}',
+     originsWildcardProd: '프로덕션에서는 와일드카드 \'*\'를 사용할 수 없습니다',
+@@ -1056,7 +1056,7 @@
+     allowFileUploadDesc: '활성화하면 방문자 입력창에 이미지 업로드 버튼이 표시됩니다. 연결된 에이전트에서 이미지 업로드가 활성화된 경우에만 버튼이 나타납니다.',
+     webhookUrl: 'Webhook URL',
+     webhookUrlPlaceholder: 'https://your-server.example.com/weknora/embed-events',
+-    webhookUrlDesc: 'Optional. WeKnora POSTs message_sent / message_received events to this HTTPS endpoint.',
++    webhookUrlDesc: "Optional. LinkStar POSTs message_sent / message_received events to this HTTPS endpoint.",
+     webhookSecret: 'Webhook secret',
+     webhookSecretPlaceholder: 'HMAC-SHA256 secret (X-WeKnora-Signature header)',
+     webhookSecretKeep: 'Leave blank to keep the saved secret',
+--- a/src/i18n/locales/ko-KR/knowledge.ts
++++ b/src/i18n/locales/ko-KR/knowledge.ts
+@@ -884,7 +884,7 @@
+       systemActor: '시스템',
+       actorWithAPIKey: '{actor} · API Key · {name}',
+       actorAPIKey: 'API Key · {name}',
+-      viaAssistant: 'WeKnora 어시스턴트 경유',
++      viaAssistant: "LinkStar 어시스턴트 경유",
+       knowledgeBase: '지식 베이스',
+       countItems: '{count}개 항목',
+       titleWithCount: '{title} 외 {count}개',
+--- a/src/i18n/locales/ko-KR/settings.ts
++++ b/src/i18n/locales/ko-KR/settings.ts
+@@ -318,7 +318,7 @@
+     title: '샌드박스 키',
+     host: {
+       title: '환경 변수',
+-      description: '이 컴퓨터의 스킬에 쓰는 개인 키이며, WeKnora 시스템이나 배포 설정이 아닙니다.',
++      description: "이 컴퓨터의 스킬에 쓰는 개인 키이며, LinkStar 시스템이나 배포 설정이 아닙니다.",
+       helpAria: '환경 변수 설명',
+       introRuntimeBody: '스킬이 이 컴퓨터에서 실행될 때 주입됩니다. 대화 중에 바로 제공할 수도 있습니다. 저장 후에는 평문을 다시 보여 주지 않습니다.',
+       loadFailed: '환경 변수를 불러오지 못했습니다.',
+@@ -327,7 +327,7 @@
+       nameInvalid: '이 이름은 사용할 수 없습니다. 예약된 이름(예: PATH, WEKNORA_로 시작하는 이름)은 거부됩니다.',
+       deleteConfirm: '{name}을(를) 삭제할까요? 이후 이 컴퓨터에서 실행할 때 더 이상 포함되지 않습니다.'
+     },
+-    description: '스킬과 샌드박스에 쓰는 개인 키이며, WeKnora 시스템이나 배포 설정이 아닙니다.',
++    description: "스킬과 샌드박스에 쓰는 개인 키이며, LinkStar 시스템이나 배포 설정이 아닙니다.",
+     helpAria: '샌드박스 키 설명',
+     introPersonalTitle: '나만의 값',
+     introPersonalBody: '내 대화와 실행에만 주입됩니다. 다른 구성원은 볼 수 없고, 그들의 값이 내 값을 대체하지도 않습니다.',
+@@ -618,12 +618,12 @@
+       backendDescriptions: {
+         cube: 'Self-hosted MicroVM cluster for private or on-premises deployments',
+         e2b: 'Managed MicroVM service or an E2B-compatible deployment',
+-        docker: '이 WeKnora 호스트의 Docker에서 세션마다 장수명 컨테이너를 유지합니다. 스크립트와 파일이 같은 컨테이너에 남습니다'
++        docker: "이 LinkStar 호스트의 Docker에서 세션마다 장수명 컨테이너를 유지합니다. 스크립트와 파일이 같은 컨테이너에 남습니다"
+       },
+       dockerDisabledAlert: '이 배포에서는 Docker 샌드박스가 켜져 있지 않습니다',
+       dockerDisabledHint: '로컬 docker.sock은 호스트 root와 같습니다. 단일 머신 프라이빗 설치에서는 시스템 관리자가 설정 → 시스템 설정 → 네트워크 보안에서 켤 수 있습니다.',
+       dockerDisabledCard: '이 배포에서 Docker 샌드박스가 꺼져 있어 이 구성은 컨테이너를 만들지 않습니다',
+-      dockerHostRisk: '비우거나 unix:// 를 쓰면 WeKnora가 있는 머신의 Docker 데몬을 사용하며, 그 권한은 해당 머신의 root와 같습니다. 프라이빗 단일 노드에만 쓰세요. 여러 워크스페이스가 같은 호스트를 쓰는 경우에는 Cube 또는 E2B를 쓰세요. 원격 tcp:// 는 TLS 인증서 디렉터리가 필요합니다.',
++      dockerHostRisk: "비우거나 unix:// 를 쓰면 LinkStar가 있는 머신의 Docker 데몬을 사용하며, 그 권한은 해당 머신의 root와 같습니다. 프라이빗 단일 노드에만 쓰세요. 여러 워크스페이스가 같은 호스트를 쓰는 경우에는 Cube 또는 E2B를 쓰세요. 원격 tcp:// 는 TLS 인증서 디렉터리가 필요합니다.",
+       addConfig: '샌드박스 추가',
+       viewClusterGuide: 'Cluster setup guide',
+       configName: 'Config name',
+@@ -715,11 +715,11 @@
+       policySaveFailed: 'Failed to update sandbox execution policy',
+       legacyConfig: 'Deprecated',
+       namedBackendHint: 'Workspace configuration is the only runtime source. Agents without one cannot execute skill scripts.',
+-      weknoraTemplateTitle: 'WeKnora standard template',
+-      weknoraDockerImage: 'WeKnora standard image',
++      weknoraTemplateTitle: "LinkStar standard template",
++      weknoraDockerImage: "LinkStar standard image",
+       weknoraDockerImageHint: 'Each session gets its own long-lived container. Scripts, shell commands and files all share it until the session ends or the idle timeout reclaims it.',
+-      weknoraTemplateOverview: 'WeKnora provides the standard runtime. Templates are discovered after connecting and the standard one is created when missing.',
+-      weknoraTemplateDescription: 'Includes the Python, Node.js, CLI tools, workspace path, and non-root execution user expected by WeKnora skills.',
++      weknoraTemplateOverview: "LinkStar provides the standard runtime. Templates are discovered after connecting and the standard one is created when missing.",
++      weknoraTemplateDescription: "Includes the Python, Node.js, CLI tools, workspace path, and non-root execution user expected by LinkStar skills.",
+       recommendedTag: 'Recommended',
+       templateNotConfigured: 'Template not configured',
+       cardTemplateConfigured: '템플릿 설정됨',
+@@ -736,7 +736,7 @@
+       templateSelectPlaceholder: 'Connect to the cluster to load templates',
+       templateLoadHint: '클러스터 연결을 입력한 뒤 새로고침하세요. 공식 CLI 템플릿이 없으면 Hub 이미지로 자동 구축합니다. 데스크톱 템플릿은 용량이 커서 아래 행에서 따로 만들어야 합니다. DNS나 이미지를 바꾼 뒤에는 해당 카드에서 재구축하세요.',
+       templateLoadFailed: 'Failed to load templates',
+-      standardTemplateProvisioning: 'The WeKnora standard template is being created. Refresh shortly to see its status.',
++      standardTemplateProvisioning: "The LinkStar standard template is being created. Refresh shortly to see its status.",
+       standardTemplateReplaced: '기존 표준 템플릿을 삭제했고 재구축을 시작했습니다. 준비될 때까지 기다리세요.',
+       templateNotReady: 'The selected template is not ready. Refresh and wait for the build to finish.',
+       connectionPassed: 'Connection verified. Templates below are loaded from this cluster.',
+@@ -744,21 +744,21 @@
+       templateStepHint: '이 단계에서는 클러스터 템플릿을 나열하고, 공식 CLI 이미지가 없으면 Hub에서 구축합니다. 데스크톱(XFCE) 템플릿은 용량이 커서 「만들기」를 눌렀을 때만 구축합니다. DNS나 이미지를 바꾼 뒤에는 해당 카드에서 「재구축」을 누르세요. 템플릿이 준비된 뒤에 계속할 수 있습니다.',
+       loadingTemplates: 'Loading templates from the cluster...',
+       templateBuildingHint: '템플릿을 구축하는 중입니다. 목록이 자동으로 새로고침됩니다.',
+-      templateUntaggedHint: '빌드는 끝났지만 default 태그가 붙은 빌드가 없어 샌드박스 생성 시 이 템플릿을 찾을 수 없습니다. E2B에서 템플릿을 삭제하고 새로고침하면 WeKnora가 다시 빌드합니다.',
++      templateUntaggedHint: "빌드는 끝났지만 default 태그가 붙은 빌드가 없어 샌드박스 생성 시 이 템플릿을 찾을 수 없습니다. E2B에서 템플릿을 삭제하고 새로고침하면 LinkStar가 다시 빌드합니다.",
+       templateFailedReason: '빌드 실패: {reason}',
+       noTemplates: 'No templates were returned by this cluster.',
+-      weknoraStandardTemplate: 'WeKnora 표준 템플릿',
++      weknoraStandardTemplate: "LinkStar 표준 템플릿",
+       createStandardTemplate: '만들기',
+       createStandardTemplateHint: '현재 연결 설정(DNS 포함)으로 구축합니다. 설정을 바꾼 뒤에는 카드에서 재구축하세요.',
+-      weknoraDesktopTemplate: 'WeKnora 데스크톱 템플릿',
++      weknoraDesktopTemplate: "LinkStar 데스크톱 템플릿",
+       createDesktopTemplate: '만들기',
+       createDesktopTemplateHint: '공식 데스크톱 이미지로 XFCE 그래픽 데스크톱을 구축합니다. CLI 템플릿보다 훨씬 크니 GUI가 필요할 때만 만드세요.',
+       replaceStandardTemplate: '재구축',
+-      replaceStandardTemplateConfirm: '현재 설정(DNS 포함)으로 WeKnora 표준 템플릿을 다시 만듭니다. 새 템플릿이 준비되기 전에는 기존에 쓸 수 있는 템플릿을 삭제하지 않습니다.',
+-      desktopTemplateProvisioning: 'WeKnora 데스크톱 템플릿을 만들고 있습니다. 잠시 후 새로고침해 상태를 확인하세요.',
++      replaceStandardTemplateConfirm: "현재 설정(DNS 포함)으로 LinkStar 표준 템플릿을 다시 만듭니다. 새 템플릿이 준비되기 전에는 기존에 쓸 수 있는 템플릿을 삭제하지 않습니다.",
++      desktopTemplateProvisioning: "LinkStar 데스크톱 템플릿을 만들고 있습니다. 잠시 후 새로고침해 상태를 확인하세요.",
+       desktopTemplateReplaced: '기존 데스크톱 템플릿을 삭제했고 재구축을 시작했습니다. 준비될 때까지 기다리세요. CLI 템플릿은 그대로 둡니다.',
+       desktopTemplateTag: '데스크톱',
+-      replaceDesktopTemplateConfirm: '현재 설정(DNS 포함)으로 WeKnora 데스크톱 템플릿을 다시 만듭니다. 새 템플릿이 준비되기 전에는 기존에 쓸 수 있는 데스크톱 템플릿을 삭제하지 않으며, CLI 템플릿은 그대로 둡니다.',
++      replaceDesktopTemplateConfirm: "현재 설정(DNS 포함)으로 LinkStar 데스크톱 템플릿을 다시 만듭니다. 새 템플릿이 준비되기 전에는 기존에 쓸 수 있는 데스크톱 템플릿을 삭제하지 않으며, CLI 템플릿은 그대로 둡니다.",
+       templateLockedBySkills: '이 샌드박스에는 이미 Skill이 설치되어 있습니다. 스킬 환경이 현재 스냅샷에 묶여 있어 런타임 템플릿을 바꾸거나 재구축할 수 없습니다. 새 샌드박스를 만들고 새 템플릿에서 Skill을 다시 설치하세요.',
+       templateLockedByInFlight: 'Skill을 설치하거나 제거하는 중입니다. 끝날 때까지 런타임 템플릿을 바꾸거나 재구축할 수 없습니다.',
+       templateUnnamed: '이름 없는 템플릿',
+@@ -788,7 +788,7 @@
+       cubeApiKeyOptional: 'Optional — leave empty for an unauthenticated self-hosted CubeSandbox',
+       cubeApiKeyWhere: '자체 호스팅 클러스터에서 인증을 켜는 방법',
+       cubeDnsServers: 'DNS 서버',
+-      cubeDnsServersHelp: '선택 사항입니다. WeKnora 표준 템플릿에 기록되는 nameserver IP입니다. 비워 두면 클러스터 기본값(보통 119.29.29.29)을 사용합니다. 공용 DNS로 UDP/53이 나가지 않으면 Cube 호스트 /etc/resolv.conf에서 도달 가능한 주소를 넣고, 10/8, 172.16/12, 192.168/16은 피하세요. 이미 있는 표준 템플릿은 카드에서 「재구축」을 눌러야 변경이 적용됩니다.',
++      cubeDnsServersHelp: "선택 사항입니다. LinkStar 표준 템플릿에 기록되는 nameserver IP입니다. 비워 두면 클러스터 기본값(보통 119.29.29.29)을 사용합니다. 공용 DNS로 UDP/53이 나가지 않으면 Cube 호스트 /etc/resolv.conf에서 도달 가능한 주소를 넣고, 10/8, 172.16/12, 192.168/16은 피하세요. 이미 있는 표준 템플릿은 카드에서 「재구축」을 눌러야 변경이 적용됩니다.",
+       cubeDnsServersPlaceholder: '예: 8.8.8.8, Enter로 추가',
+       e2bApiKeyHelp: 'E2B 대시보드의 API Keys 페이지에서 생성하며 보통 e2b_ 로 시작합니다.',
+       e2bApiKeyWhere: 'E2B 대시보드에서 API 키 발급받기',
+@@ -818,9 +818,9 @@
+       dockerHost: 'Docker daemon endpoint',
+       dockerHostHelp: 'Empty follows the local docker CLI (DOCKER_HOST or the current docker context), so you do not have to type /var/run/docker.sock. For a remote daemon use tcp://host:2376, fill in the TLS certificate directory, and turn on "allow private endpoints" for RFC1918 addresses.',
+       dockerTlsCertPath: 'TLS certificate directory',
+-      dockerTlsCertPathHelp: 'Directory on the WeKnora host holding ca.pem, cert.pem and key.pem. Required for a remote daemon; certificates are mounted by the deployment, never stored here.',
++      dockerTlsCertPathHelp: "Directory on the LinkStar host holding ca.pem, cert.pem and key.pem. Required for a remote daemon; certificates are mounted by the deployment, never stored here.",
+       dockerIdleTtl: 'Idle reclaim (seconds)',
+-      dockerIdleTtlHelp: 'The Docker daemon has no idle timeout of its own. A container that runs no command for this long is reclaimed by WeKnora and rebuilt when the session continues. Empty means 1800 seconds.',
++      dockerIdleTtlHelp: "The Docker daemon has no idle timeout of its own. A container that runs no command for this long is reclaimed by LinkStar and rebuilt when the session continues. Empty means 1800 seconds.",
+       dockerCpuLimit: 'CPU cores',
+       dockerCpuLimitHelp: 'CPU cores available to one sandbox; 0 uses the built-in default.',
+       dockerMemoryLimit: 'Memory limit (MB)',
+--- a/src/i18n/locales/ru-RU/agent.ts
++++ b/src/i18n/locales/ru-RU/agent.ts
+@@ -1,6 +1,6 @@
+ export default {
+   assistant: {
+-    title: 'Ассистент WeKnora',
++    title: 'Ассистент LinkStar 联星出海',
+     newConversation: 'Новый диалог',
+     history: 'История диалогов',
+     untitledConversation: 'Диалог без названия',
+@@ -14,10 +14,10 @@
+     },
+     welcomeTitle: 'Чем помочь?',
+     agentWelcomeDesc: 'Проверьте настройки этого агента, смените модель или узнайте, в каких базах знаний он может искать.',
+-    welcomeDesc: 'Помогу разобраться в WeKnora, упорядочить знания и документы, настроить агентов, инструменты и автоматизации.',
++    welcomeDesc: 'Помогу разобраться в LinkStar 联星出海, упорядочить знания и документы, настроить агентов, инструменты и автоматизации.',
+     help: {
+       label: 'О помощнике',
+-      title: 'Что умеет помощник WeKnora',
++      title: 'Что умеет помощник LinkStar 联星出海',
+       identity: 'Помощник действует от вашего имени. Он видит и меняет только то, что позволяет ваша роль в этом пространстве.',
+       page: 'Открываясь, он берёт текущую страницу: может разобрать её содержимое, настроить агентов и автоматизации или заполнить формы. Кнопки он не нажимает и сам не сохраняет.',
+       access: 'Под полем ввода можно сменить доступ: только чтение, подтверждение перед изменениями или автоматическое выполнение обратимых правок. Удаление всегда требует подтверждения, а потолок, заданный администратором, превысить нельзя.'
+@@ -233,8 +233,8 @@
+         q3: 'Is there a ready-made request example?'
+       },
+       'integration-mcpserver': {
+-        description: 'I can explain how to expose WeKnora as an MCP server, and which tools it offers.',
+-        q1: 'How do I offer WeKnora as an MCP server?',
++        description: "I can explain how to expose LinkStar as an MCP server, and which tools it offers.",
++        q1: "How do I offer LinkStar as an MCP server?",
+         q2: 'How does an external client connect?',
+         q3: 'Which tools does this server expose?'
+       },
+@@ -251,8 +251,8 @@
+         q3: 'Where does text I select in the extension get sent?'
+       },
+       'integration-claw': {
+-        description: 'I can explain how to connect WeKnora to Claw, and which skill to install.',
+-        q1: 'How do I connect WeKnora to Claw?',
++        description: "I can explain how to connect LinkStar to Claw, and which skill to install.",
++        q1: "How do I connect LinkStar to Claw?",
+         q2: 'Which skill do I need to install?',
+         q3: 'What can I do in Claw after it is connected?'
+       }
+@@ -406,7 +406,7 @@
+       documentSummary: 'Каковы ключевые выводы этого документа?',
+       failedDocuments: 'Какие документы этой базы знаний не удалось разобрать?',
+       recentActivity: 'Какие документы недавно загрузили или обновили?',
+-      formats: 'Какие форматы документов поддерживает WeKnora?',
++      formats: "Какие форматы документов поддерживает LinkStar?",
+       createWiki: 'Как создать базу знаний Wiki?',
+       agents: 'Для каких вопросов подходит каждый из этих агентов?',
+       messageSources: 'На чём основан этот ответ?',
+@@ -418,7 +418,7 @@
+       modelSetup: 'Какие модели мне ещё нужно настроить?',
+       mcpSetup: 'Как подключить MCP-сервис?',
+       releaseHighlights: 'Что изменилось в текущей версии?',
+-      gettingStarted: 'Что нужно настроить в WeKnora в первую очередь?',
++      gettingStarted: "Что нужно настроить в LinkStar в первую очередь?",
+       workflow: 'Как использовать вместе базы знаний, агентов и автоматизации?',
+       knowledgeOverview: 'Какую информацию можно найти в каждой из этих баз знаний?',
+       knowledgeType: 'Когда лучше использовать документы, FAQ или Wiki?',
+@@ -488,9 +488,9 @@
+   automation: {
+     conversationNotice: 'Этот диалог выполняется автоматизацией. Отправка сообщений вручную недоступна. Обработайте ожидающие запросы выше.',
+     title: 'Автоматизации',
+-    description: 'Помощник WeKnora выполняет задачи по расписанию от вашего имени. О результатах и ожидающих подтверждениях вы получите уведомление.',
++    description: "Помощник LinkStar выполняет задачи по расписанию от вашего имени. О результатах и ожидающих подтверждениях вы получите уведомление.",
+     add: 'Новая автоматизация',
+-    addHint: 'Или попросите ассистента WeKnora создать её',
++    addHint: "Или попросите ассистента LinkStar создать её",
+     paused: 'Приостановлена',
+     scheduleEnded: 'Завершено',
+     scheduleEndedHint: 'Время однократного запуска прошло. Запустите сейчас или измените время перед возобновлением.',
+@@ -542,7 +542,7 @@
+       sections: {
+         basic: {
+           title: 'Основное',
+-          desc: 'Задачи выполняет помощник WeKnora. Для делегирования укажите в задаче агентов и порученную им работу.'
++          desc: "Задачи выполняет помощник LinkStar. Для делегирования укажите в задаче агентов и порученную им работу."
+         },
+         schedule: {
+           title: 'Расписание',
+@@ -1682,7 +1682,7 @@
+     },
+     hostApproval: {
+       titleDelete: 'Подтвердите удаление файлов',
+-      titleDenied: 'WeKnora хочет получить доступ к следующему каталогу',
++      titleDenied: "LinkStar хочет получить доступ к следующему каталогу",
+       titleGeneric: 'Нужно ваше подтверждение',
+       command: 'Команда',
+       cwd: 'Каталог',
+--- a/src/i18n/locales/ru-RU/auth.ts
++++ b/src/i18n/locales/ru-RU/auth.ts
+@@ -712,11 +712,11 @@
+     haveAccount: 'Уже есть аккаунт?',
+     backToLogin: 'Вернуться ко входу',
+     loginHint: 'Войдите, чтобы продолжить, или создайте аккаунт ниже, если вы впервые здесь.',
+-    firstTime: 'Впервые в WeKnora?',
++    firstTime: 'Впервые в LinkStar 联星出海?',
+     registerSuccess: 'Регистрация завершена. Войдите в систему',
+     registerFailed: 'Ошибка регистрации',
+     subtitle: 'RAG, ReAct-агент и Wiki — корпоративный фреймворк знаний на основе больших моделей',
+-    registerSubtitle: 'Создайте аккаунт и начните работу с WeKnora',
++    registerSubtitle: 'Создайте аккаунт и начните работу с LinkStar 联星出海',
+     emailPlaceholder: 'Введите адрес электронной почты',
+     passwordPlaceholder: 'Введите пароль',
+     confirmPasswordPlaceholder: 'Введите пароль ещё раз',
+--- a/src/i18n/locales/ru-RU/chat.ts
++++ b/src/i18n/locales/ru-RU/chat.ts
+@@ -360,7 +360,7 @@
+     attachmentStillProcessing: 'Вложение {name} ещё обрабатывается'
+   },
+   createChat: {
+-    title: 'Привет, я WeKnora — ваши знания всегда под рукой',
++    title: 'Привет, я LinkStar 联星出海 — ваши знания всегда под рукой',
+     newSessionTitle: 'Новая сессия',
+     openProject: 'Выбрать проект',
+     clearProject: 'Снять привязку',
+--- a/src/i18n/locales/ru-RU/common.ts
++++ b/src/i18n/locales/ru-RU/common.ts
+@@ -601,8 +601,8 @@
+     reopen: 'Обучение',
+     steps: {
+       assistant: {
+-        title: 'Знакомьтесь: помощник WeKnora',
+-        desc: 'Задавайте вопросы о версиях, функциях и настройке WeKnora. Учитывая текущую страницу, помощник может создавать агентов, планировать задачи и упорядочивать знания от вашего имени, в пределах ваших прав.'
++        title: 'Знакомьтесь: помощник LinkStar 联星出海',
++        desc: 'Задавайте вопросы о версиях, функциях и настройке LinkStar 联星出海. Учитывая текущую страницу, помощник может создавать агентов, планировать задачи и упорядочивать знания от вашего имени, в пределах ваших прав.'
+       },
+       done: {
+         title: 'Всё готово',
+@@ -626,10 +626,10 @@
+       },
+       knowledge: {
+         title: 'Создайте базу знаний',
+-        desc: 'С этого всё начинается: загружайте документы, веб-страницы или FAQ, и WeKnora автоматически разберёт и проиндексирует их. Нажмите здесь, чтобы открыть базы знаний.'
++        desc: 'С этого всё начинается: загружайте документы, веб-страницы или FAQ, и LinkStar 联星出海 автоматически разберёт и проиндексирует их. Нажмите здесь, чтобы открыть базы знаний.'
+       },
+       welcome: {
+-        title: 'Добро пожаловать в WeKnora',
++        title: 'Добро пожаловать в LinkStar 联星出海',
+         desc: 'Несколько простых шагов познакомят вас с базами знаний, чатом и агентами. Нажмите «Далее», чтобы начать.'
+       }
+     }
+--- a/src/i18n/locales/ru-RU/datasource.ts
++++ b/src/i18n/locales/ru-RU/datasource.ts
+@@ -198,7 +198,7 @@
+     filterAllAgents: 'Все агенты',
+     claw: {
+       title: 'WeKnora Skill',
+-      subtitle: 'Импорт документов и гибридный поиск (вектор + ключевые слова) через REST API WeKnora — загрузки, URL, Markdown и поиск.',
++      subtitle: "Импорт документов и гибридный поиск (вектор + ключевые слова) через REST API LinkStar — загрузки, URL, Markdown и поиск.",
+       capabilitiesTitle: 'Возможности Skill',
+       stepsTitle: 'Шаги настройки',
+       openApiSettings: 'Открыть API-информацию',
+@@ -252,7 +252,7 @@
+     },
+     chrome: {
+       title: 'Помощник по знаниям',
+-      subtitle: 'Для self-hosted WeKnora: вопросы в боковой панели, клиппинг страниц и Markdown-заметки в базы знаний прямо при просмотре.',
++      subtitle: "Для self-hosted LinkStar: вопросы в боковой панели, клиппинг страниц и Markdown-заметки в базы знаний прямо при просмотре.",
+       capabilitiesTitle: 'Возможности',
+       stepsTitle: 'Шаги настройки',
+       openApiSettings: 'Открыть API-информацию',
+@@ -272,7 +272,7 @@
+         },
+         port: {
+           title: 'Десктоп: фиксированный порт',
+-          desc: 'В WeKnora Desktop задайте фиксированный порт API (например 37841) в API-информации.'
++          desc: "В LinkStar Desktop задайте фиксированный порт API (например 37841) в API-информации."
+         },
+         api: {
+           title: 'Получите API-учётные данные',
+@@ -408,14 +408,14 @@
+       directWarning: 'Прямой ID доверяет заголовку вызывающей стороны. Используйте только для доверенных server-to-server вызовов.',
+       directWarningDetail: 'Любой, у кого есть API key, может подменить заголовок ID пользователя, выдать себя за другого внешнего пользователя и переиспользовать или перехватить его авторизацию MCP OAuth. Не используйте в браузере или ненадёжных клиентах; для пользовательских приложений выбирайте подписанный token.',
+       signedRecommended: 'Рекомендуется для пользовательских приложений: ваш backend подписывает краткоживущий HS256 JWT для внешнего пользователя.',
+-      signedFlowDetail: 'HMAC secret храните только в WeKnora и на доверенном backend — не передавайте в запросах и не отдавайте браузеру. В заголовке запроса передаётся JWT, подписанный этим secret (меняется при каждой выдаче или после истечения), а не сам secret. JWT должен содержать sub (ID внешнего пользователя), tenant_id, aud=weknora и exp (не более 24 ч).',
++      signedFlowDetail: "HMAC secret храните только в LinkStar и на доверенном backend — не передавайте в запросах и не отдавайте браузеру. В заголовке запроса передаётся JWT, подписанный этим secret (меняется при каждой выдаче или после истечения), а не сам secret. JWT должен содержать sub (ID внешнего пользователя), tenant_id, aud=weknora и exp (не более 24 ч).",
+       directHeader: 'Заголовок ID пользователя',
+       requireDirectHeader: 'Требовать заголовок ID пользователя',
+       requireDirectHeaderDesc: 'Если включено, запросы без заголовка ID пользователя отклоняются; иначе все запросы обрабатываются как единое пространство без различия конечных пользователей.',
+       tokenHeader: 'Заголовок token',
+       tokenHeaderDesc: 'Клиент передаёт JWT, подписанный backend, в этом фиксированном заголовке.',
+       hmacSecret: 'HMAC secret',
+-      hmacSecretDesc: 'Тот же secret, что в WeKnora; только для подписи JWT на backend — не отправляйте его в заголовке запроса.',
++      hmacSecretDesc: "Тот же secret, что в LinkStar; только для подписи JWT на backend — не отправляйте его в заголовке запроса.",
+       secretConfigured: 'Secret настроен (повторно не показывается); введите новое значение для ротации',
+       secretSavedCopyHint: 'Secret сохранён. Скопируйте его в backend сейчас — после ухода со страницы просмотреть его будет нельзя.',
+       generateSecret: 'Сгенерировать secret',
+@@ -997,7 +997,7 @@
+     welcomeMessageDesc: 'Показывается во встроенном чате до первого сообщения посетителя; оставьте пустым, чтобы скрыть',
+     showSuggestedQuestions: 'Рекомендуемые вопросы',
+     showSuggestedQuestionsDesc: 'Показывать быстрые вопросы до первого сообщения посетителя — из настроек агента и связанных баз знаний',
+-    originsHint: 'Укажите сайты, которым разрешено встраивание (A), а не адрес WeKnora (B). Один полный Origin на строку, например https://shop.example.com; минимум один. Поддерживается *.example.com.',
++    originsHint: "Укажите сайты, которым разрешено встраивание (A), а не адрес LinkStar (B). Один полный Origin на строку, например https://shop.example.com; минимум один. Поддерживается *.example.com.",
+     originsRequired: 'Укажите хотя бы один разрешённый домен',
+     originsInvalid: 'Неверный домен: {origin}',
+     originsWildcardProd: 'В production запрещён wildcard \'*\'',
+@@ -1056,7 +1056,7 @@
+     allowFileUploadDesc: 'При включении посетители видят кнопку загрузки изображений в поле ввода. Кнопка появляется только если у привязанного агента включена загрузка изображений.',
+     webhookUrl: 'Webhook URL',
+     webhookUrlPlaceholder: 'https://your-server.example.com/weknora/embed-events',
+-    webhookUrlDesc: 'Optional. WeKnora POSTs message_sent / message_received events to this HTTPS endpoint.',
++    webhookUrlDesc: "Optional. LinkStar POSTs message_sent / message_received events to this HTTPS endpoint.",
+     webhookSecret: 'Webhook secret',
+     webhookSecretPlaceholder: 'HMAC-SHA256 secret (X-WeKnora-Signature header)',
+     webhookSecretKeep: 'Leave blank to keep the saved secret',
+--- a/src/i18n/locales/ru-RU/knowledge.ts
++++ b/src/i18n/locales/ru-RU/knowledge.ts
+@@ -884,7 +884,7 @@
+       systemActor: 'Система',
+       actorWithAPIKey: '{actor} · API Key · {name}',
+       actorAPIKey: 'API Key · {name}',
+-      viaAssistant: 'Через ассистента WeKnora',
++      viaAssistant: "Через ассистента LinkStar",
+       knowledgeBase: 'База знаний',
+       countItems: '{count} элем.',
+       titleWithCount: '{title} и ещё {count}',
+--- a/src/i18n/locales/ru-RU/settings.ts
++++ b/src/i18n/locales/ru-RU/settings.ts
+@@ -318,7 +318,7 @@
+     title: 'Ключи песочницы',
+     host: {
+       title: 'Переменные среды',
+-      description: 'Личные ключи для навыков на этом компьютере, а не системные или деплой-настройки WeKnora.',
++      description: "Личные ключи для навыков на этом компьютере, а не системные или деплой-настройки LinkStar.",
+       helpAria: 'Справка по переменным среды',
+       introRuntimeBody: 'Подставляются, когда навык выполняется на этом компьютере. Значение можно передать и прямо в диалоге. После сохранения открытый текст больше не показывается.',
+       loadFailed: 'Не удалось загрузить переменные среды.',
+@@ -327,7 +327,7 @@
+       nameInvalid: 'Это имя нельзя использовать. Зарезервированные имена (например PATH или начинающиеся с WEKNORA_) отклоняются.',
+       deleteConfirm: 'Удалить {name}? Дальнейшие запуски на этом компьютере больше не будут его получать.'
+     },
+-    description: 'Личные ключи для навыков и песочниц, а не системные или деплой-настройки WeKnora.',
++    description: "Личные ключи для навыков и песочниц, а не системные или деплой-настройки LinkStar.",
+     helpAria: 'Справка по ключам песочницы',
+     introPersonalTitle: 'Только ваши',
+     introPersonalBody: 'Подставляются только в ваши диалоги и запуски. Другие участники их не видят, и их значения не заменяют ваши.',
+@@ -618,12 +618,12 @@
+       backendDescriptions: {
+         cube: 'Self-hosted MicroVM cluster for private or on-premises deployments',
+         e2b: 'Managed MicroVM service or an E2B-compatible deployment',
+-        docker: 'Держит долгоживущий контейнер на каждую сессию на этом хосте WeKnora; скрипты и файлы остаются в том же контейнере'
++        docker: "Держит долгоживущий контейнер на каждую сессию на этом хосте LinkStar; скрипты и файлы остаются в том же контейнере"
+       },
+       dockerDisabledAlert: 'Песочница Docker на этом развёртывании не включена',
+       dockerDisabledHint: 'Локальный docker.sock равносилен root на хосте. Для частной одноузловой установки системный администратор может включить это в «Настройки → Системные настройки → Сетевая безопасность».',
+       dockerDisabledCard: 'Песочница Docker отключена на этом развёртывании; эта конфигурация больше не создаёт контейнеры',
+-      dockerHostRisk: 'Пустое значение или unix:// использует демон Docker на машине WeKnora — это равносильно root на этой машине. Только для частной одноузловой установки. Если несколько пространств делят один хост, используйте Cube или E2B. Удалённый tcp:// требует каталог TLS-сертификатов.',
++      dockerHostRisk: "Пустое значение или unix:// использует демон Docker на машине LinkStar — это равносильно root на этой машине. Только для частной одноузловой установки. Если несколько пространств делят один хост, используйте Cube или E2B. Удалённый tcp:// требует каталог TLS-сертификатов.",
+       addConfig: 'Добавить песочницу',
+       viewClusterGuide: 'Cluster setup guide',
+       configName: 'Config name',
+@@ -715,11 +715,11 @@
+       policySaveFailed: 'Failed to update sandbox execution policy',
+       legacyConfig: 'Deprecated',
+       namedBackendHint: 'Workspace configuration is the only runtime source. Agents without one cannot execute skill scripts.',
+-      weknoraTemplateTitle: 'WeKnora standard template',
+-      weknoraDockerImage: 'WeKnora standard image',
++      weknoraTemplateTitle: "LinkStar standard template",
++      weknoraDockerImage: "LinkStar standard image",
+       weknoraDockerImageHint: 'Each session gets its own long-lived container. Scripts, shell commands and files all share it until the session ends or the idle timeout reclaims it.',
+-      weknoraTemplateOverview: 'WeKnora provides the standard runtime. Templates are discovered after connecting and the standard one is created when missing.',
+-      weknoraTemplateDescription: 'Includes the Python, Node.js, CLI tools, workspace path, and non-root execution user expected by WeKnora skills.',
++      weknoraTemplateOverview: "LinkStar provides the standard runtime. Templates are discovered after connecting and the standard one is created when missing.",
++      weknoraTemplateDescription: "Includes the Python, Node.js, CLI tools, workspace path, and non-root execution user expected by LinkStar skills.",
+       recommendedTag: 'Recommended',
+       templateNotConfigured: 'Template not configured',
+       cardTemplateConfigured: 'Шаблон настроен',
+@@ -736,7 +736,7 @@
+       templateSelectPlaceholder: 'Connect to the cluster to load templates',
+       templateLoadHint: 'Введите подключение к кластеру и обновите список. Отсутствующий официальный шаблон CLI собирается из образа Hub. Шаблоны рабочего стола больше по размеру — создайте их отдельной строкой ниже. После смены DNS или образа пересоберите шаблон на соответствующей карточке.',
+       templateLoadFailed: 'Failed to load templates',
+-      standardTemplateProvisioning: 'The WeKnora standard template is being created. Refresh shortly to see its status.',
++      standardTemplateProvisioning: "The LinkStar standard template is being created. Refresh shortly to see its status.",
+       standardTemplateReplaced: 'Предыдущий стандартный шаблон удалён, начата пересборка. Дождитесь готовности.',
+       templateNotReady: 'The selected template is not ready. Refresh and wait for the build to finish.',
+       connectionPassed: 'Connection verified. Templates below are loaded from this cluster.',
+@@ -744,21 +744,21 @@
+       templateStepHint: 'На этом шаге перечисляются шаблоны кластера; официальный образ CLI собирается из Hub, если его ещё нет. Шаблоны рабочего стола (XFCE) тяжелее и создаются только по кнопке «Создать». После смены DNS или образа пересоберите шаблон на соответствующей карточке. Продолжить можно, когда шаблон готов.',
+       loadingTemplates: 'Loading templates from the cluster...',
+       templateBuildingHint: 'Шаблон собирается. Список обновится автоматически.',
+-      templateUntaggedHint: 'Сборки завершены, но ни одна не имеет тега default, поэтому при создании песочницы шаблон не находится. Удалите его в E2B и обновите список — WeKnora пересоберёт шаблон.',
++      templateUntaggedHint: "Сборки завершены, но ни одна не имеет тега default, поэтому при создании песочницы шаблон не находится. Удалите его в E2B и обновите список — LinkStar пересоберёт шаблон.",
+       templateFailedReason: 'Сборка не удалась: {reason}',
+       noTemplates: 'No templates were returned by this cluster.',
+-      weknoraStandardTemplate: 'Стандартный шаблон WeKnora',
++      weknoraStandardTemplate: "Стандартный шаблон LinkStar",
+       createStandardTemplate: 'Создать',
+       createStandardTemplateHint: 'Собирается с текущими настройками подключения, включая DNS. После их изменения пересоберите шаблон на карточке.',
+-      weknoraDesktopTemplate: 'Шаблон рабочего стола WeKnora',
++      weknoraDesktopTemplate: "Шаблон рабочего стола LinkStar",
+       createDesktopTemplate: 'Создать',
+       createDesktopTemplateHint: 'Собирает графический рабочий стол XFCE из официального образа. Он заметно больше шаблона CLI — создавайте его, только если нужен графический интерфейс.',
+       replaceStandardTemplate: 'Пересобрать',
+-      replaceStandardTemplateConfirm: 'Стандартный шаблон WeKnora будет собран заново с текущими настройками, включая DNS. Предыдущий готовый шаблон не удаляется, пока замена не станет готовой к запуску.',
+-      desktopTemplateProvisioning: 'Шаблон рабочего стола WeKnora создаётся. Обновите список чуть позже, чтобы увидеть статус.',
++      replaceStandardTemplateConfirm: "Стандартный шаблон LinkStar будет собран заново с текущими настройками, включая DNS. Предыдущий готовый шаблон не удаляется, пока замена не станет готовой к запуску.",
++      desktopTemplateProvisioning: "Шаблон рабочего стола LinkStar создаётся. Обновите список чуть позже, чтобы увидеть статус.",
+       desktopTemplateReplaced: 'Предыдущий шаблон рабочего стола удалён, начата пересборка. Дождитесь готовности. Шаблон CLI не затрагивается.',
+       desktopTemplateTag: 'Рабочий стол',
+-      replaceDesktopTemplateConfirm: 'Шаблон рабочего стола WeKnora будет собран заново с текущими настройками, включая DNS. Предыдущий готовый шаблон рабочего стола не удаляется, пока замена не станет готовой к запуску. Шаблон CLI не затрагивается.',
++      replaceDesktopTemplateConfirm: "Шаблон рабочего стола LinkStar будет собран заново с текущими настройками, включая DNS. Предыдущий готовый шаблон рабочего стола не удаляется, пока замена не станет готовой к запуску. Шаблон CLI не затрагивается.",
+       templateLockedBySkills: 'В этой песочнице уже установлены навыки. Среда навыков привязана к текущему снимку, поэтому шаблон нельзя сменить или пересобрать. Создайте новую песочницу и установите навыки с нового шаблона.',
+       templateLockedByInFlight: 'Навык ещё устанавливается или удаляется. Шаблон нельзя сменить или пересобрать, пока это не закончится.',
+       templateUnnamed: 'Шаблон без имени',
+@@ -788,7 +788,7 @@
+       cubeApiKeyOptional: 'Optional — leave empty for an unauthenticated self-hosted CubeSandbox',
+       cubeApiKeyWhere: 'Как включить аутентификацию в собственном кластере',
+       cubeDnsServers: 'DNS-серверы',
+-      cubeDnsServersHelp: 'Необязательно. IP nameserver, которые записываются в стандартный шаблон WeKnora. Пустое значение оставляет значение кластера по умолчанию (обычно 119.29.29.29). Если UDP/53 до публичных резолверов недоступен, укажите достижимые адреса из /etc/resolv.conf хоста Cube, исключая 10/8, 172.16/12 и 192.168/16. Чтобы изменение вступило в силу, на карточке шаблона нажмите «Пересобрать».',
++      cubeDnsServersHelp: "Необязательно. IP nameserver, которые записываются в стандартный шаблон LinkStar. Пустое значение оставляет значение кластера по умолчанию (обычно 119.29.29.29). Если UDP/53 до публичных резолверов недоступен, укажите достижимые адреса из /etc/resolv.conf хоста Cube, исключая 10/8, 172.16/12 и 192.168/16. Чтобы изменение вступило в силу, на карточке шаблона нажмите «Пересобрать».",
+       cubeDnsServersPlaceholder: 'например 8.8.8.8, Enter чтобы добавить',
+       e2bApiKeyHelp: 'Создайте ключ на странице API Keys в консоли E2B; обычно он начинается с e2b_.',
+       e2bApiKeyWhere: 'Получить API-ключ в консоли E2B',
+@@ -818,9 +818,9 @@
+       dockerHost: 'Docker daemon endpoint',
+       dockerHostHelp: 'Empty follows the local docker CLI (DOCKER_HOST or the current docker context), so you do not have to type /var/run/docker.sock. For a remote daemon use tcp://host:2376, fill in the TLS certificate directory, and turn on "allow private endpoints" for RFC1918 addresses.',
+       dockerTlsCertPath: 'TLS certificate directory',
+-      dockerTlsCertPathHelp: 'Directory on the WeKnora host holding ca.pem, cert.pem and key.pem. Required for a remote daemon; certificates are mounted by the deployment, never stored here.',
++      dockerTlsCertPathHelp: "Directory on the LinkStar host holding ca.pem, cert.pem and key.pem. Required for a remote daemon; certificates are mounted by the deployment, never stored here.",
+       dockerIdleTtl: 'Idle reclaim (seconds)',
+-      dockerIdleTtlHelp: 'The Docker daemon has no idle timeout of its own. A container that runs no command for this long is reclaimed by WeKnora and rebuilt when the session continues. Empty means 1800 seconds.',
++      dockerIdleTtlHelp: "The Docker daemon has no idle timeout of its own. A container that runs no command for this long is reclaimed by LinkStar and rebuilt when the session continues. Empty means 1800 seconds.",
+       dockerCpuLimit: 'CPU cores',
+       dockerCpuLimitHelp: 'CPU cores available to one sandbox; 0 uses the built-in default.',
+       dockerMemoryLimit: 'Memory limit (MB)',
+--- a/src/i18n/locales/zh-CN/agent.ts
++++ b/src/i18n/locales/zh-CN/agent.ts
+@@ -1,6 +1,6 @@
+ export default {
+   assistant: {
+-    title: 'WeKnora 助手',
++    title: 'LinkStar 联星出海 助手',
+     newConversation: '新对话',
+     history: '历史对话',
+     untitledConversation: '未命名对话',
+@@ -14,10 +14,10 @@
+     },
+     welcomeTitle: '有什么可以帮你？',
+     agentWelcomeDesc: '可以检查这个智能体的配置、调整模型或查看它能检索的知识库。',
+-    welcomeDesc: '我可以解答 WeKnora 的使用问题，整理知识与文档，帮你配置智能体、工具和自动化。',
++    welcomeDesc: '我可以解答 LinkStar 联星出海 的使用问题，整理知识与文档，帮你配置智能体、工具和自动化。',
+     help: {
+       label: '助手说明',
+-      title: 'WeKnora 助手能做什么',
++      title: 'LinkStar 联星出海 助手能做什么',
+       identity: '助手以你的身份工作。它能看到和修改的范围，与你在这个空间里的角色一致，不会超出你的权限。',
+       page: '打开后会附带当前页面，可以据此梳理内容、配置智能体和自动化，或代为填写表单。它不会替你点击按钮或保存。',
+       access: '输入框下方可以切换权限：只读、修改前确认、自动执行。删除始终需要你确认。管理员限制的最高等级无法突破。'
+@@ -233,8 +233,8 @@
+         q3: '有没有现成的请求示例？'
+       },
+       'integration-mcpserver': {
+-        description: '我可以说明怎样把 WeKnora 作为 MCP 服务提供出去，以及会暴露哪些工具。',
+-        q1: '怎样把 WeKnora 作为 MCP 服务提供出去？',
++        description: "我可以说明怎样把 LinkStar 作为 MCP 服务提供出去，以及会暴露哪些工具。",
++        q1: "怎样把 LinkStar 作为 MCP 服务提供出去？",
+         q2: '外部客户端要怎样连接？',
+         q3: '这个服务会暴露哪些工具？'
+       },
+@@ -251,8 +251,8 @@
+         q3: '扩展里选中的内容会发到哪里？'
+       },
+       'integration-claw': {
+-        description: '我可以说明怎样把 WeKnora 接到 Claw，以及需要安装哪个技能。',
+-        q1: '怎样把 WeKnora 接到 Claw？',
++        description: "我可以说明怎样把 LinkStar 接到 Claw，以及需要安装哪个技能。",
++        q1: "怎样把 LinkStar 接到 Claw？",
+         q2: '需要安装哪个技能？',
+         q3: '连上之后能在 Claw 里做什么？'
+       }
+@@ -406,7 +406,7 @@
+       documentSummary: '这篇文档有哪些关键结论？',
+       failedDocuments: '这个知识库有哪些解析失败的文档？',
+       recentActivity: '最近上传或更新了哪些文档？',
+-      formats: 'WeKnora 支持哪些文档格式？',
++      formats: "LinkStar 支持哪些文档格式？",
+       createWiki: '怎样创建 Wiki 知识库？',
+       agents: '这些智能体分别适合回答什么问题？',
+       messageSources: '这个回答的依据是什么？',
+@@ -418,7 +418,7 @@
+       modelSetup: '我还需要配置哪些模型？',
+       mcpSetup: '怎样接入一个 MCP 服务？',
+       releaseHighlights: '当前版本主要更新了哪些内容？',
+-      gettingStarted: '第一次使用 WeKnora，应该先配置什么？',
++      gettingStarted: "第一次使用 LinkStar，应该先配置什么？",
+       workflow: '知识库、智能体和自动化该怎么配合使用？',
+       knowledgeOverview: '这些知识库分别适合查哪些内容？',
+       knowledgeType: '文档、FAQ 和 Wiki，我该怎么选？',
+@@ -488,9 +488,9 @@
+   automation: {
+     conversationNotice: '此会话由自动化任务运行，不能手动发送消息。请在上方处理待审批事项。',
+     title: '自动化',
+-    description: '让 WeKnora 助手按计划以你的身份执行任务，结果和待审批事项会通知你。',
++    description: "让 LinkStar 助手按计划以你的身份执行任务，结果和待审批事项会通知你。",
+     add: '新建自动化',
+-    addHint: '也可以直接让 WeKnora 助手帮你创建',
++    addHint: "也可以直接让 LinkStar 助手帮你创建",
+     paused: '已暂停',
+     scheduleEnded: '已结束',
+     scheduleEndedHint: '一次性计划已结束。可立即运行，或修改运行时间后恢复。',
+@@ -542,7 +542,7 @@
+       sections: {
+         basic: {
+           title: '基本信息',
+-          desc: '任务由 WeKnora 助手执行。需要其他智能体时，请在任务中写明委派对象和工作。'
++          desc: "任务由 LinkStar 助手执行。需要其他智能体时，请在任务中写明委派对象和工作。"
+         },
+         schedule: {
+           title: '运行时间',
+@@ -1682,7 +1682,7 @@
+     },
+     hostApproval: {
+       titleDelete: '删除文件前需要你确认',
+-      titleDenied: 'WeKnora 想要访问以下目录',
++      titleDenied: "LinkStar 想要访问以下目录",
+       titleGeneric: '需要你确认',
+       command: '命令',
+       cwd: '目录',
+--- a/src/i18n/locales/zh-CN/auth.ts
++++ b/src/i18n/locales/zh-CN/auth.ts
+@@ -712,11 +712,11 @@
+     haveAccount: '已有账户？',
+     backToLogin: '返回登录',
+     loginHint: '登录以继续使用；首次使用请在下方创建账户。',
+-    firstTime: '首次使用 WeKnora？',
++    firstTime: '首次使用 LinkStar 联星出海？',
+     registerSuccess: '注册成功，请登录',
+     registerFailed: '注册失败',
+     subtitle: 'RAG 问答、ReAct 智能体与 Wiki 知识库，大模型驱动的企业级知识框架',
+-    registerSubtitle: '创建账户并开始使用 WeKnora',
++    registerSubtitle: '创建账户并开始使用 LinkStar 联星出海',
+     emailPlaceholder: '输入邮箱地址',
+     passwordPlaceholder: '输入密码',
+     confirmPasswordPlaceholder: '再次输入密码',
+--- a/src/i18n/locales/zh-CN/chat.ts
++++ b/src/i18n/locales/zh-CN/chat.ts
+@@ -360,7 +360,7 @@
+     attachmentStillProcessing: '附件 {name} 仍在解析，请稍候'
+   },
+   createChat: {
+-    title: 'Hi，我是 WeKnora，让你的知识触手可及',
++    title: 'Hi，我是 LinkStar 联星出海，让你的知识触手可及',
+     newSessionTitle: '新会话',
+     openProject: '选择项目',
+     clearProject: '取消绑定',
+--- a/src/i18n/locales/zh-CN/common.ts
++++ b/src/i18n/locales/zh-CN/common.ts
+@@ -601,8 +601,8 @@
+     reopen: '新手引导',
+     steps: {
+       assistant: {
+-        title: '认识 WeKnora 助手',
+-        desc: '可以问 WeKnora 的版本、功能和配置，也可以结合当前页面，以你的身份创建智能体、设置定时任务或整理知识。'
++        title: '认识 LinkStar 联星出海 助手',
++        desc: '可以问 LinkStar 联星出海 的版本、功能和配置，也可以结合当前页面，以你的身份创建智能体、设置定时任务或整理知识。'
+       },
+       done: {
+         title: '一切就绪',
+@@ -626,10 +626,10 @@
+       },
+       knowledge: {
+         title: '创建你的知识库',
+-        desc: '知识库是一切的起点：上传文档、网页或 FAQ，WeKnora 会自动解析并建立索引。点击这里进入知识库。'
++        desc: '知识库是一切的起点：上传文档、网页或 FAQ，LinkStar 联星出海 会自动解析并建立索引。点击这里进入知识库。'
+       },
+       welcome: {
+-        title: '欢迎使用 WeKnora',
++        title: '欢迎使用 LinkStar 联星出海',
+         desc: '只需几步，带你快速了解知识库、对话与智能体的核心用法。点击「下一步」开始。'
+       }
+     }
+--- a/src/i18n/locales/zh-CN/datasource.ts
++++ b/src/i18n/locales/zh-CN/datasource.ts
+@@ -198,7 +198,7 @@
+     filterAllAgents: '全部智能体',
+     claw: {
+       title: 'WeKnora Skill',
+-      subtitle: '通过 WeKnora REST API 导入文档并执行混合检索（向量 + 关键词）。适用于上传文件/URL/Markdown 到知识库、跨库检索与浏览知识内容。',
++      subtitle: "通过 LinkStar REST API 导入文档并执行混合检索（向量 + 关键词）。适用于上传文件/URL/Markdown 到知识库、跨库检索与浏览知识内容。",
+       capabilitiesTitle: 'Skill 能力',
+       stepsTitle: '配置步骤',
+       openApiSettings: '打开 API 信息',
+@@ -252,7 +252,7 @@
+     },
+     chrome: {
+       title: '知识管理助手',
+-      subtitle: '配合 WeKnora 自建服务使用：在任意网页侧边栏提问、剪藏内容、Markdown 速记，将浏览中的知识沉淀到你的知识库。',
++      subtitle: "配合 LinkStar 自建服务使用：在任意网页侧边栏提问、剪藏内容、Markdown 速记，将浏览中的知识沉淀到你的知识库。",
+       capabilitiesTitle: '核心能力',
+       stepsTitle: '配置步骤',
+       openApiSettings: '打开 API 信息',
+@@ -272,7 +272,7 @@
+         },
+         port: {
+           title: '桌面版配置固定端口（推荐）',
+-          desc: '使用 WeKnora 桌面版时，在 API 信息中设置固定端口（如 37841），避免每次启动后地址变化导致插件断连。'
++          desc: "使用 LinkStar 桌面版时，在 API 信息中设置固定端口（如 37841），避免每次启动后地址变化导致插件断连。"
+         },
+         api: {
+           title: '获取 API 凭证',
+@@ -408,14 +408,14 @@
+       directWarning: '直接传用户 ID 会信任调用方请求头，仅适用于可信服务端到服务端调用。',
+       directWarningDetail: '任何持有 API Key 的调用方都可以通过修改用户 ID 请求头冒充其他外部用户，从而共用或劫持其 MCP OAuth 授权。请勿用于浏览器或不可信客户端；面向终端用户请使用「签名 Token」。',
+       signedRecommended: '推荐给面向用户的应用：由你的业务后端为外部用户签发短期 HS256 JWT。',
+-      signedFlowDetail: 'HMAC 密钥仅保存在 WeKnora 与你的可信后端，切勿放入请求或下发给浏览器。请求头里传的是用该密钥签出的 JWT 字符串（每次签发或过期后会变），不是密钥本身。JWT 须包含 sub（外部用户 ID）、tenant_id、aud=weknora、exp（有效期不超过 24 小时）。',
++      signedFlowDetail: "HMAC 密钥仅保存在 LinkStar 与你的可信后端，切勿放入请求或下发给浏览器。请求头里传的是用该密钥签出的 JWT 字符串（每次签发或过期后会变），不是密钥本身。JWT 须包含 sub（外部用户 ID）、tenant_id、aud=weknora、exp（有效期不超过 24 小时）。",
+       directHeader: '用户 ID 请求头',
+       requireDirectHeader: '必须携带用户 ID',
+       requireDirectHeaderDesc: '开启后，缺少用户 ID 请求头的 API Key 请求将被拒绝；关闭则按整个空间统一处理，不区分具体终端用户。',
+       tokenHeader: 'Token 请求头',
+       tokenHeaderDesc: '客户端在该固定请求头中携带后端签发的 JWT。',
+       hmacSecret: 'HMAC 密钥',
+-      hmacSecretDesc: '与 WeKnora 保存的同一份密钥；仅用于后端签发 JWT，不要作为请求头发送。',
++      hmacSecretDesc: "与 LinkStar 保存的同一份密钥；仅用于后端签发 JWT，不要作为请求头发送。",
+       secretConfigured: '已配置密钥（不可回看）；输入新值可轮换',
+       secretSavedCopyHint: '密钥已保存，请立即复制到后端配置。离开本页后将无法再次查看。',
+       generateSecret: '生成密钥',
+@@ -997,7 +997,7 @@
+     welcomeMessageDesc: '访客打开嵌入聊天后、尚未发言时展示；留空则不显示',
+     showSuggestedQuestions: '推荐问题',
+     showSuggestedQuestionsDesc: '访客未发言前展示快捷提问，内容来自智能体配置与关联知识库',
+-    originsHint: '填写允许嵌入的宿主网站来源（A），不是 WeKnora 地址（B）。每行一个完整 Origin，如 https://shop.example.com；至少一项，支持 *.example.com 子域通配',
++    originsHint: "填写允许嵌入的宿主网站来源（A），不是 LinkStar 地址（B）。每行一个完整 Origin，如 https://shop.example.com；至少一项，支持 *.example.com 子域通配",
+     originsRequired: '请至少填写一个域名白名单',
+     originsInvalid: '域名格式无效：{origin}',
+     originsWildcardProd: '生产环境不允许使用通配符 *',
+@@ -1056,7 +1056,7 @@
+     allowFileUploadDesc: '开启后，访客可上传图片与文档附件。仅当绑定的智能体已启用图片上传时才会生效。',
+     webhookUrl: 'Webhook 地址',
+     webhookUrlPlaceholder: 'https://your-server.example.com/weknora/embed-events',
+-    webhookUrlDesc: '可选。访客发消息与助手回复完成时，WeKnora 会向该 HTTPS 地址 POST 事件（message_sent / message_received）。',
++    webhookUrlDesc: "可选。访客发消息与助手回复完成时，LinkStar 会向该 HTTPS 地址 POST 事件（message_sent / message_received）。",
+     webhookSecret: 'Webhook 签名密钥',
+     webhookSecretPlaceholder: '用于 HMAC-SHA256 签名（X-WeKnora-Signature）',
+     webhookSecretKeep: '留空表示不修改已保存的密钥',
+--- a/src/i18n/locales/zh-CN/knowledge.ts
++++ b/src/i18n/locales/zh-CN/knowledge.ts
+@@ -884,7 +884,7 @@
+       systemActor: '系统触发',
+       actorWithAPIKey: '{actor} · API Key · {name}',
+       actorAPIKey: 'API Key · {name}',
+-      viaAssistant: '经 WeKnora 助手',
++      viaAssistant: "经 LinkStar 助手",
+       knowledgeBase: '知识库',
+       countItems: '共 {count} 项',
+       titleWithCount: '{title} 等 {count} 项',
+--- a/src/i18n/locales/zh-CN/settings.ts
++++ b/src/i18n/locales/zh-CN/settings.ts
+@@ -318,7 +318,7 @@
+     title: '沙箱密钥',
+     host: {
+       title: '环境变量',
+-      description: '给本机技能用的个人密钥，不是 WeKnora 的系统或部署配置。',
++      description: "给本机技能用的个人密钥，不是 LinkStar 的系统或部署配置。",
+       helpAria: '环境变量说明',
+       introRuntimeBody: '技能在这台电脑上运行时才会注入；对话里也可以当场提供。保存后不再显示明文。',
+       loadFailed: '环境变量加载失败。',
+@@ -327,7 +327,7 @@
+       nameInvalid: '这个名字不能用。保留名（例如 PATH，或以 WEKNORA_ 开头的名字）不接受。',
+       deleteConfirm: '删除 {name}？之后在这台电脑上运行的东西都不会再带上它。'
+     },
+-    description: '给技能和沙箱用的个人密钥，不是 WeKnora 的系统或部署配置。',
++    description: "给技能和沙箱用的个人密钥，不是 LinkStar 的系统或部署配置。",
+     helpAria: '沙箱密钥说明',
+     introPersonalTitle: '只属于你',
+     introPersonalBody: '只注入到你自己的对话和执行里，空间里的其他人看不到，也不会改成他们的值。',
+@@ -623,7 +623,7 @@
+       dockerDisabledAlert: '当前部署未启用 Docker 沙箱',
+       dockerDisabledHint: '本机 docker.sock 等同宿主机 root。仅私有化单机需要时，由系统管理员在「设置 → 系统设置 → 网络安全」中打开。',
+       dockerDisabledCard: '部署未启用 Docker 沙箱，此配置不会再创建容器',
+-      dockerHostRisk: '留空或 unix:// 会使用 WeKnora 所在机器的 Docker 守护进程，权限等同该机 root，只适合私有化单机。多套空间共用同一主机时请改用 Cube 或 E2B。远程 tcp:// 必须填写 TLS 证书目录。',
++      dockerHostRisk: "留空或 unix:// 会使用 LinkStar 所在机器的 Docker 守护进程，权限等同该机 root，只适合私有化单机。多套空间共用同一主机时请改用 Cube 或 E2B。远程 tcp:// 必须填写 TLS 证书目录。",
+       addConfig: '添加沙箱',
+       viewClusterGuide: '集群搭建指南',
+       configName: '配置名称',
+@@ -715,11 +715,11 @@
+       policySaveFailed: '更新沙箱执行策略失败',
+       legacyConfig: '已废弃',
+       namedBackendHint: '空间配置是唯一运行时来源；智能体没有选择配置时不会执行技能脚本。',
+-      weknoraTemplateTitle: 'WeKnora 标准模板',
+-      weknoraDockerImage: 'WeKnora 标准镜像',
++      weknoraTemplateTitle: "LinkStar 标准模板",
++      weknoraDockerImage: "LinkStar 标准镜像",
+       weknoraDockerImageHint: '每次会话独占一个长驻容器，脚本、shell 命令与文件都在同一个容器内，会话结束或空闲超时后回收。',
+-      weknoraTemplateOverview: 'WeKnora 负责提供标准运行环境。连接集群后会自动发现模板，缺少标准模板时自动创建。',
+-      weknoraTemplateDescription: '包含 WeKnora 技能所需的 Python、Node.js、CLI 工具、工作目录和非 root 执行用户。',
++      weknoraTemplateOverview: "LinkStar 负责提供标准运行环境。连接集群后会自动发现模板，缺少标准模板时自动创建。",
++      weknoraTemplateDescription: "包含 LinkStar 技能所需的 Python、Node.js、CLI 工具、工作目录和非 root 执行用户。",
+       recommendedTag: '推荐',
+       templateNotConfigured: '未配置模板',
+       cardTemplateConfigured: '模板已配置',
+@@ -736,7 +736,7 @@
+       templateSelectPlaceholder: '先连接集群并加载模板',
+       templateLoadHint: '填写集群连接后刷新模板。没有官方标准模板时，会从 Docker Hub 镜像自动构建。桌面模板体积更大，需在下方单独点「创建」。改 DNS 或镜像后在对应卡片上点「重建」。',
+       templateLoadFailed: '模板列表加载失败',
+-      standardTemplateProvisioning: '已开始在集群中创建 WeKnora 标准模板，请稍后刷新查看状态',
++      standardTemplateProvisioning: "已开始在集群中创建 LinkStar 标准模板，请稍后刷新查看状态",
+       standardTemplateReplaced: '已删除原标准模板并开始重建，请等待状态就绪',
+       templateNotReady: '所选模板尚未构建完成，请刷新并等待状态就绪',
+       connectionPassed: '连接验证通过，以下模板均从当前集群实时加载。',
+@@ -744,21 +744,21 @@
+       templateStepHint: '进入此步会列出集群模板；若还没有官方标准模板，会从 Docker Hub 镜像自动构建。桌面模板（XFCE）体积较大，需单独点「创建」。改 DNS 或镜像后在对应卡片上点「重建」。选好并就绪后才能继续。',
+       loadingTemplates: '正在从集群加载模板…',
+       templateBuildingHint: '模板正在构建，列表会自动刷新。',
+-      templateUntaggedHint: '构建已完成，但没有构建带 default 标签，创建沙箱时无法解析。请在 E2B 删除该模板，刷新后 WeKnora 会重新构建。',
++      templateUntaggedHint: "构建已完成，但没有构建带 default 标签，创建沙箱时无法解析。请在 E2B 删除该模板，刷新后 LinkStar 会重新构建。",
+       templateFailedReason: '构建失败：{reason}',
+       noTemplates: '当前集群未返回可用模板。',
+-      weknoraStandardTemplate: 'WeKnora 标准模板',
++      weknoraStandardTemplate: "LinkStar 标准模板",
+       createStandardTemplate: '创建',
+       createStandardTemplateHint: '按当前连接配置构建，包含 DNS。之后改配置可在卡片上重建。',
+-      weknoraDesktopTemplate: 'WeKnora 桌面模板',
++      weknoraDesktopTemplate: "LinkStar 桌面模板",
+       createDesktopTemplate: '创建',
+       createDesktopTemplateHint: '从官方桌面镜像构建 XFCE 图形桌面。体积明显大于标准模板，仅在需要图形界面时创建。',
+       replaceStandardTemplate: '重建',
+-      replaceStandardTemplateConfirm: '将用当前配置（含 DNS）重建 WeKnora 标准模板。新模板就绪前不会删除仍可启动的旧模板。',
+-      desktopTemplateProvisioning: '已开始在集群中创建 WeKnora 桌面模板，请稍后刷新查看状态',
++      replaceStandardTemplateConfirm: "将用当前配置（含 DNS）重建 LinkStar 标准模板。新模板就绪前不会删除仍可启动的旧模板。",
++      desktopTemplateProvisioning: "已开始在集群中创建 LinkStar 桌面模板，请稍后刷新查看状态",
+       desktopTemplateReplaced: '已删除原桌面模板并开始重建，请等待状态就绪。标准（CLI）模板不受影响。',
+       desktopTemplateTag: '桌面',
+-      replaceDesktopTemplateConfirm: '将用当前配置（含 DNS）重建 WeKnora 桌面模板。新模板就绪前不会删除仍可启动的旧桌面模板，也不会删除标准（CLI）模板。',
++      replaceDesktopTemplateConfirm: "将用当前配置（含 DNS）重建 LinkStar 桌面模板。新模板就绪前不会删除仍可启动的旧桌面模板，也不会删除标准（CLI）模板。",
+       templateLockedBySkills: '该沙箱已安装 Skill，技能环境绑在当前快照上，不能更换或重建运行模板。请新建一份沙箱，从新模板再装 Skill。',
+       templateLockedByInFlight: '该沙箱正在安装或移除 Skill，完成前不能更换或重建运行模板。',
+       templateUnnamed: '未命名模板',
+@@ -788,7 +788,7 @@
+       cubeApiKeyOptional: '可留空 —— 自建 CubeSandbox 通常无鉴权',
+       cubeApiKeyWhere: '自建集群如何开启鉴权',
+       cubeDnsServers: 'DNS 服务器',
+-      cubeDnsServersHelp: '可选。写入 WeKnora 标准模板的 nameserver（须为 IP）。留空则使用集群默认（常见 119.29.29.29）。私网或云上 UDP 53 出不去时，填 Cube 宿主机 /etc/resolv.conf 里能用的地址，并避开 10/8、172.16/12、192.168/16。已有标准模板需在模板卡片上点「重建」才会生效。',
++      cubeDnsServersHelp: "可选。写入 LinkStar 标准模板的 nameserver（须为 IP）。留空则使用集群默认（常见 119.29.29.29）。私网或云上 UDP 53 出不去时，填 Cube 宿主机 /etc/resolv.conf 里能用的地址，并避开 10/8、172.16/12、192.168/16。已有标准模板需在模板卡片上点「重建」才会生效。",
+       cubeDnsServersPlaceholder: '例如 8.8.8.8，回车添加',
+       e2bApiKeyHelp: '在 E2B 控制台的 API Keys 页面创建，通常以 e2b_ 开头。',
+       e2bApiKeyWhere: '前往 E2B 控制台获取 API Key',
+@@ -818,9 +818,9 @@
+       dockerHost: 'Docker 守护进程地址',
+       dockerHostHelp: '留空跟随本机 docker CLI（DOCKER_HOST 或当前 docker context），不必手填 /var/run/docker.sock。远程守护进程填 tcp://host:2376，必须同时填写 TLS 证书目录，私网地址还要开启「允许访问私网地址」。',
+       dockerTlsCertPath: 'TLS 证书目录',
+-      dockerTlsCertPathHelp: 'WeKnora 所在主机上包含 ca.pem、cert.pem、key.pem 的目录。远程守护进程必填，证书不入库，由部署方挂载。',
++      dockerTlsCertPathHelp: "LinkStar 所在主机上包含 ca.pem、cert.pem、key.pem 的目录。远程守护进程必填，证书不入库，由部署方挂载。",
+       dockerIdleTtl: '空闲回收（秒）',
+-      dockerIdleTtlHelp: 'Docker 守护进程本身没有空闲超时。容器多久没有执行任何命令就会被 WeKnora 回收，会话继续时重建。留空按 1800 秒。',
++      dockerIdleTtlHelp: "Docker 守护进程本身没有空闲超时。容器多久没有执行任何命令就会被 LinkStar 回收，会话继续时重建。留空按 1800 秒。",
+       dockerCpuLimit: 'CPU 核数上限',
+       dockerCpuLimitHelp: '单个沙箱可用的 CPU 核数，0 使用内置默认。',
+       dockerMemoryLimit: '内存上限（MB）',
+--- a/src/i18n/locales/zh-TW/agent.ts
++++ b/src/i18n/locales/zh-TW/agent.ts
+@@ -1,6 +1,6 @@
+ export default {
+   assistant: {
+-    title: 'WeKnora 助手',
++    title: 'LinkStar 联星出海 助手',
+     newConversation: '新對話',
+     history: '歷史對話',
+     untitledConversation: '未命名對話',
+@@ -14,10 +14,10 @@
+     },
+     welcomeTitle: '有什麼可以幫你？',
+     agentWelcomeDesc: '可以檢查這個智慧代理的設定、調整模型或查看它能檢索的知識庫。',
+-    welcomeDesc: '我可以解答 WeKnora 的使用問題，整理知識與文件，幫你設定智慧代理、工具和自動化。',
++    welcomeDesc: '我可以解答 LinkStar 联星出海 的使用問題，整理知識與文件，幫你設定智慧代理、工具和自動化。',
+     help: {
+       label: '助手說明',
+-      title: 'WeKnora 助手能做什麼',
++      title: 'LinkStar 联星出海 助手能做什麼',
+       identity: '助手以你的身份工作。它能看到和修改的範圍，與你在這個空間裡的角色一致，不會超出你的權限。',
+       page: '打開後會附帶目前頁面，可以據此梳理內容、設定智慧代理和自動化，或代為填寫表單。它不會替你點擊按鈕或儲存。',
+       access: '輸入框下方可以切換權限：唯讀、修改前確認、自動執行。刪除始終需要你確認。管理員限制的最高等級無法突破。'
+@@ -233,8 +233,8 @@
+         q3: '有沒有現成的請求範例？'
+       },
+       'integration-mcpserver': {
+-        description: '我可以說明怎樣把 WeKnora 作為 MCP 服務提供出去，以及會暴露哪些工具。',
+-        q1: '怎樣把 WeKnora 作為 MCP 服務提供出去？',
++        description: "我可以說明怎樣把 LinkStar 作為 MCP 服務提供出去，以及會暴露哪些工具。",
++        q1: "怎樣把 LinkStar 作為 MCP 服務提供出去？",
+         q2: '外部用戶端要怎樣連線？',
+         q3: '這個服務會暴露哪些工具？'
+       },
+@@ -251,8 +251,8 @@
+         q3: '擴充功能裡選取的內容會發到哪裡？'
+       },
+       'integration-claw': {
+-        description: '我可以說明怎樣把 WeKnora 接到 Claw，以及需要安裝哪個技能。',
+-        q1: '怎樣把 WeKnora 接到 Claw？',
++        description: "我可以說明怎樣把 LinkStar 接到 Claw，以及需要安裝哪個技能。",
++        q1: "怎樣把 LinkStar 接到 Claw？",
+         q2: '需要安裝哪個技能？',
+         q3: '連上之後能在 Claw 裡做什麼？'
+       }
+@@ -406,7 +406,7 @@
+       documentSummary: '這篇文件有哪些關鍵結論？',
+       failedDocuments: '這個知識庫有哪些解析失敗的文件？',
+       recentActivity: '最近上傳或更新了哪些文件？',
+-      formats: 'WeKnora 支援哪些文件格式？',
++      formats: "LinkStar 支援哪些文件格式？",
+       createWiki: '怎樣建立 Wiki 知識庫？',
+       agents: '這些智慧代理分別適合回答什麼問題？',
+       messageSources: '這則回答的依據是什麼？',
+@@ -418,7 +418,7 @@
+       modelSetup: '我還需要設定哪些模型？',
+       mcpSetup: '怎樣接入一個 MCP 服務？',
+       releaseHighlights: '目前版本主要更新了哪些內容？',
+-      gettingStarted: '第一次使用 WeKnora，應該先設定什麼？',
++      gettingStarted: "第一次使用 LinkStar，應該先設定什麼？",
+       workflow: '知識庫、智慧代理和自動化該怎麼搭配使用？',
+       knowledgeOverview: '這些知識庫分別適合查哪些內容？',
+       knowledgeType: '文件、FAQ 和 Wiki，我該怎麼選？',
+@@ -488,9 +488,9 @@
+   automation: {
+     conversationNotice: '此對話由自動化任務執行，無法手動傳送訊息。請在上方處理待審批事項。',
+     title: '自動化',
+-    description: '讓 WeKnora 助手按排程以你的身分執行任務，結果與待審批事項會通知你。',
++    description: "讓 LinkStar 助手按排程以你的身分執行任務，結果與待審批事項會通知你。",
+     add: '新增自動化',
+-    addHint: '也可以直接請 WeKnora 助手幫你建立',
++    addHint: "也可以直接請 LinkStar 助手幫你建立",
+     paused: '已暫停',
+     scheduleEnded: '已結束',
+     scheduleEndedHint: '一次性排程已結束。可立即執行，或修改執行時間後恢復。',
+@@ -542,7 +542,7 @@
+       sections: {
+         basic: {
+           title: '基本資訊',
+-          desc: '任務由 WeKnora 助手執行。需要其他智慧代理時，請在任務中寫明委派對象與工作。'
++          desc: "任務由 LinkStar 助手執行。需要其他智慧代理時，請在任務中寫明委派對象與工作。"
+         },
+         schedule: {
+           title: '執行時間',
+@@ -1682,7 +1682,7 @@
+     },
+     hostApproval: {
+       titleDelete: '刪除檔案前需要你確認',
+-      titleDenied: 'WeKnora 想要存取以下目錄',
++      titleDenied: "LinkStar 想要存取以下目錄",
+       titleGeneric: '需要你確認',
+       command: '命令',
+       cwd: '目錄',
+--- a/src/i18n/locales/zh-TW/auth.ts
++++ b/src/i18n/locales/zh-TW/auth.ts
+@@ -712,11 +712,11 @@
+     haveAccount: '已有帳戶？',
+     backToLogin: '返回登入',
+     loginHint: '登入以繼續使用；首次使用請在下方建立帳戶。',
+-    firstTime: '首次使用 WeKnora？',
++    firstTime: '首次使用 LinkStar 联星出海？',
+     registerSuccess: '註冊成功，請登入',
+     registerFailed: '註冊失敗',
+     subtitle: 'RAG 問答、ReAct 智慧代理與 Wiki 知識庫，大型語言模型驅動的企業級知識框架',
+-    registerSubtitle: '建立帳戶並開始使用 WeKnora',
++    registerSubtitle: '建立帳戶並開始使用 LinkStar 联星出海',
+     emailPlaceholder: '輸入電子信箱地址',
+     passwordPlaceholder: '輸入密碼',
+     confirmPasswordPlaceholder: '再次輸入密碼',
+--- a/src/i18n/locales/zh-TW/chat.ts
++++ b/src/i18n/locales/zh-TW/chat.ts
+@@ -360,7 +360,7 @@
+     attachmentStillProcessing: '附件 {name} 仍在解析，請稍候'
+   },
+   createChat: {
+-    title: 'Hi，我是 WeKnora，讓你的知識觸手可及',
++    title: 'Hi，我是 LinkStar 联星出海，讓你的知識觸手可及',
+     newSessionTitle: '新會話',
+     openProject: '選擇專案',
+     clearProject: '取消綁定',
+--- a/src/i18n/locales/zh-TW/common.ts
++++ b/src/i18n/locales/zh-TW/common.ts
+@@ -601,8 +601,8 @@
+     reopen: '新手引導',
+     steps: {
+       assistant: {
+-        title: '認識 WeKnora 助手',
+-        desc: '可以詢問 WeKnora 的版本、功能與設定，也可以結合目前頁面，以你的身分建立智慧代理、設定定時任務或整理知識。'
++        title: '認識 LinkStar 联星出海 助手',
++        desc: '可以詢問 LinkStar 联星出海 的版本、功能與設定，也可以結合目前頁面，以你的身分建立智慧代理、設定定時任務或整理知識。'
+       },
+       done: {
+         title: '一切就緒',
+@@ -626,10 +626,10 @@
+       },
+       knowledge: {
+         title: '建立你的知識庫',
+-        desc: '知識庫是一切的起點：上傳文件、網頁或 FAQ，WeKnora 會自動解析並建立索引。點擊這裡進入知識庫。'
++        desc: '知識庫是一切的起點：上傳文件、網頁或 FAQ，LinkStar 联星出海 會自動解析並建立索引。點擊這裡進入知識庫。'
+       },
+       welcome: {
+-        title: '歡迎使用 WeKnora',
++        title: '歡迎使用 LinkStar 联星出海',
+         desc: '只需幾步，帶你快速了解知識庫、對話與智慧代理的核心用法。點擊「下一步」開始。'
+       }
+     }
+--- a/src/i18n/locales/zh-TW/datasource.ts
++++ b/src/i18n/locales/zh-TW/datasource.ts
+@@ -198,7 +198,7 @@
+     filterAllAgents: '全部智慧代理',
+     claw: {
+       title: 'WeKnora Skill',
+-      subtitle: '透過 WeKnora REST API 匯入文件並執行混合檢索（向量 + 關鍵字）。適用於上傳檔案/URL/Markdown 到知識庫、跨庫檢索與瀏覽知識內容。',
++      subtitle: "透過 LinkStar REST API 匯入文件並執行混合檢索（向量 + 關鍵字）。適用於上傳檔案/URL/Markdown 到知識庫、跨庫檢索與瀏覽知識內容。",
+       capabilitiesTitle: 'Skill 能力',
+       stepsTitle: '設定步驟',
+       openApiSettings: '打開 API 資訊',
+@@ -252,7 +252,7 @@
+     },
+     chrome: {
+       title: '知識管理助手',
+-      subtitle: '配合 WeKnora 自建服務使用：在任意網頁側邊欄提問、剪藏內容、Markdown 速記，將瀏覽中的知識沉澱到你的知識庫。',
++      subtitle: "配合 LinkStar 自建服務使用：在任意網頁側邊欄提問、剪藏內容、Markdown 速記，將瀏覽中的知識沉澱到你的知識庫。",
+       capabilitiesTitle: '核心能力',
+       stepsTitle: '設定步驟',
+       openApiSettings: '打開 API 資訊',
+@@ -272,7 +272,7 @@
+         },
+         port: {
+           title: '桌面版設定固定連接埠（推薦）',
+-          desc: '使用 WeKnora 桌面版時，在 API 資訊中設定固定連接埠（如 37841），避免每次啟動後地址變化導致外掛斷連。'
++          desc: "使用 LinkStar 桌面版時，在 API 資訊中設定固定連接埠（如 37841），避免每次啟動後地址變化導致外掛斷連。"
+         },
+         api: {
+           title: '獲取 API 憑證',
+@@ -408,14 +408,14 @@
+       directWarning: '直接傳使用者 ID 會信任呼叫方請求頭，僅適用於可信伺服器端到伺服器端呼叫。',
+       directWarningDetail: '任何持有 API Key 的呼叫方都可以透過修改使用者 ID 請求頭冒充其他外部使用者，從而共用或劫持其 MCP OAuth 授權。請勿用於瀏覽器或不可信用戶端；面向終端使用者請使用「簽章 Token」。',
+       signedRecommended: '推薦給面向使用者的應用：由你的業務後端為外部使用者籤發短期 HS256 JWT。',
+-      signedFlowDetail: 'HMAC 金鑰僅儲存在 WeKnora 與你的可信後端，切勿放入請求或下發給瀏覽器。請求頭裡傳的是用該金鑰籤出的 JWT 字符串（每次籤發或過期後會變），不是金鑰本身。JWT 須包含 sub（外部使用者 ID）、tenant_id、aud=weknora、exp（有效期不超過 24 小時）。',
++      signedFlowDetail: "HMAC 金鑰僅儲存在 LinkStar 與你的可信後端，切勿放入請求或下發給瀏覽器。請求頭裡傳的是用該金鑰籤出的 JWT 字符串（每次籤發或過期後會變），不是金鑰本身。JWT 須包含 sub（外部使用者 ID）、tenant_id、aud=weknora、exp（有效期不超過 24 小時）。",
+       directHeader: '使用者 ID 請求頭',
+       requireDirectHeader: '必須攜帶使用者 ID',
+       requireDirectHeaderDesc: '開啟後，缺少使用者 ID 請求頭的 API Key 請求將被拒絕；關閉則按整個空間統一處理，不區分具體終端使用者。',
+       tokenHeader: 'Token 請求頭',
+       tokenHeaderDesc: '用戶端在該固定請求頭中攜帶後端籤發的 JWT。',
+       hmacSecret: 'HMAC 金鑰',
+-      hmacSecretDesc: '與 WeKnora 儲存的同一份金鑰；僅用於後端籤發 JWT，不要作為請求頭髮送。',
++      hmacSecretDesc: "與 LinkStar 儲存的同一份金鑰；僅用於後端籤發 JWT，不要作為請求頭髮送。",
+       secretConfigured: '已設定金鑰（不可回看）；輸入新值可輪換',
+       secretSavedCopyHint: '金鑰已儲存，請立即複製到後端設定。離開本頁後將無法再次查看。',
+       generateSecret: '生成金鑰',
+@@ -997,7 +997,7 @@
+     welcomeMessageDesc: '訪客打開內嵌聊天後、尚未發言時展示；留空則不顯示',
+     showSuggestedQuestions: '推薦問題',
+     showSuggestedQuestionsDesc: '訪客未發言前展示快捷提問，內容來自智慧代理設定與關聯知識庫',
+-    originsHint: '填寫允許內嵌的宿主網站來源（A），不是 WeKnora 地址（B）。每行一個完整 Origin，如 https://shop.example.com；至少一項，支援 *.example.com 子域通配',
++    originsHint: "填寫允許內嵌的宿主網站來源（A），不是 LinkStar 地址（B）。每行一個完整 Origin，如 https://shop.example.com；至少一項，支援 *.example.com 子域通配",
+     originsRequired: '請至少填寫一個域名白名單',
+     originsInvalid: '域名格式無效：{origin}',
+     originsWildcardProd: '生產環境不允許使用萬用字元 *',
+@@ -1056,7 +1056,7 @@
+     allowFileUploadDesc: '開啟後，訪客可上傳圖片與文件附件。僅當綁定的智慧代理已啟用圖片上傳時才會生效。',
+     webhookUrl: 'Webhook 地址',
+     webhookUrlPlaceholder: 'https://your-server.example.com/weknora/embed-events',
+-    webhookUrlDesc: '可選。訪客發訊息與助手回覆完成時，WeKnora 會向該 HTTPS 地址 POST 事件（message_sent / message_received）。',
++    webhookUrlDesc: "可選。訪客發訊息與助手回覆完成時，LinkStar 會向該 HTTPS 地址 POST 事件（message_sent / message_received）。",
+     webhookSecret: 'Webhook 簽章金鑰',
+     webhookSecretPlaceholder: '用於 HMAC-SHA256 簽章（X-WeKnora-Signature）',
+     webhookSecretKeep: '留空表示不修改已儲存的金鑰',
+--- a/src/i18n/locales/zh-TW/knowledge.ts
++++ b/src/i18n/locales/zh-TW/knowledge.ts
+@@ -884,7 +884,7 @@
+       systemActor: '系統觸發',
+       actorWithAPIKey: '{actor} · API Key · {name}',
+       actorAPIKey: 'API Key · {name}',
+-      viaAssistant: '經 WeKnora 助手',
++      viaAssistant: "經 LinkStar 助手",
+       knowledgeBase: '知識庫',
+       countItems: '共 {count} 項',
+       titleWithCount: '{title} 等 {count} 項',
+--- a/src/i18n/locales/zh-TW/settings.ts
++++ b/src/i18n/locales/zh-TW/settings.ts
+@@ -318,7 +318,7 @@
+     title: '沙箱金鑰',
+     host: {
+       title: '環境變數',
+-      description: '給本機技能用的個人金鑰，不是 WeKnora 的系統或部署設定。',
++      description: "給本機技能用的個人金鑰，不是 LinkStar 的系統或部署設定。",
+       helpAria: '環境變數說明',
+       introRuntimeBody: '技能在這台電腦上運行時才會注入；對話裡也可以當場提供。儲存後不再顯示明文。',
+       loadFailed: '環境變數載入失敗。',
+@@ -327,7 +327,7 @@
+       nameInvalid: '這個名字不能用。保留名（例如 PATH，或以 WEKNORA_ 開頭的名字）不接受。',
+       deleteConfirm: '刪除 {name}？之後在這台電腦上運行的東西都不會再帶上它。'
+     },
+-    description: '給技能和沙箱用的個人金鑰，不是 WeKnora 的系統或部署設定。',
++    description: "給技能和沙箱用的個人金鑰，不是 LinkStar 的系統或部署設定。",
+     helpAria: '沙箱金鑰說明',
+     introPersonalTitle: '只屬於你',
+     introPersonalBody: '只注入到你自己的對話和執行裡，空間裡的其他人看不到，也不會改成他們的值。',
+@@ -623,7 +623,7 @@
+       dockerDisabledAlert: '當前部署未啟用 Docker 沙箱',
+       dockerDisabledHint: '本機 docker.sock 等同宿主機 root。僅私有化單機需要時，由系統管理員在「設定 → 系統設定 → 網路安全」中打開。',
+       dockerDisabledCard: '部署未啟用 Docker 沙箱，此設定不會再建立容器',
+-      dockerHostRisk: '留空或 unix:// 會使用 WeKnora 所在機器的 Docker 守護行程，權限等同該機 root，只適合私有化單機。多套空間共用同一主機時請改用 Cube 或 E2B。遠程 tcp:// 必須填寫 TLS 證書目錄。',
++      dockerHostRisk: "留空或 unix:// 會使用 LinkStar 所在機器的 Docker 守護行程，權限等同該機 root，只適合私有化單機。多套空間共用同一主機時請改用 Cube 或 E2B。遠程 tcp:// 必須填寫 TLS 證書目錄。",
+       addConfig: '新增沙箱',
+       viewClusterGuide: '叢集搭建指南',
+       configName: '設定名稱',
+@@ -715,11 +715,11 @@
+       policySaveFailed: '更新沙箱執行策略失敗',
+       legacyConfig: '已廢棄',
+       namedBackendHint: '空間設定是唯一運行時來源；智慧代理沒有選擇設定時不會執行技能指令碼。',
+-      weknoraTemplateTitle: 'WeKnora 標準模板',
+-      weknoraDockerImage: 'WeKnora 標準映像',
++      weknoraTemplateTitle: "LinkStar 標準模板",
++      weknoraDockerImage: "LinkStar 標準映像",
+       weknoraDockerImageHint: '每次會話獨佔一個長駐容器，指令碼、shell 命令與檔案都在同一個容器內，會話結束或空閒超時後回收。',
+-      weknoraTemplateOverview: 'WeKnora 負責提供標準運行環境。連結叢集後會自動發現模板，缺少標準模板時自動建立。',
+-      weknoraTemplateDescription: '包含 WeKnora 技能所需的 Python、Node.js、CLI 工具、工作目錄和非 root 執行使用者。',
++      weknoraTemplateOverview: "LinkStar 負責提供標準運行環境。連結叢集後會自動發現模板，缺少標準模板時自動建立。",
++      weknoraTemplateDescription: "包含 LinkStar 技能所需的 Python、Node.js、CLI 工具、工作目錄和非 root 執行使用者。",
+       recommendedTag: '推薦',
+       templateNotConfigured: '未設定模板',
+       cardTemplateConfigured: '模板已設定',
+@@ -736,7 +736,7 @@
+       templateSelectPlaceholder: '先連結叢集並載入模板',
+       templateLoadHint: '填寫叢集連結後重新整理模板。沒有官方標準模板時，會從 Docker Hub 映像自動建構。桌面模板體積更大，需在下方單獨點「建立」。改 DNS 或映像後在對應卡片上點「重建」。',
+       templateLoadFailed: '模板清單載入失敗',
+-      standardTemplateProvisioning: '已開始在叢集中建立 WeKnora 標準模板，請稍後重新整理查看狀態',
++      standardTemplateProvisioning: "已開始在叢集中建立 LinkStar 標準模板，請稍後重新整理查看狀態",
+       standardTemplateReplaced: '已刪除原標準模板並開始重建，請等待狀態就緒',
+       templateNotReady: '所選模板尚未建構完成，請重新整理並等待狀態就緒',
+       connectionPassed: '連結驗證透過，以下模板均從當前叢集實時載入。',
+@@ -744,21 +744,21 @@
+       templateStepHint: '進入此步會列出叢集模板；若還沒有官方標準模板，會從 Docker Hub 映像自動建構。桌面模板（XFCE）體積較大，需單獨點「建立」。改 DNS 或映像後在對應卡片上點「重建」。選好並就緒後才能繼續。',
+       loadingTemplates: '正在從叢集載入模板…',
+       templateBuildingHint: '模板正在建構，清單會自動重新整理。',
+-      templateUntaggedHint: '建構已完成，但沒有建構帶 default 標籤，建立沙箱時無法解析。請在 E2B 刪除該模板，重新整理後 WeKnora 會重新建構。',
++      templateUntaggedHint: "建構已完成，但沒有建構帶 default 標籤，建立沙箱時無法解析。請在 E2B 刪除該模板，重新整理後 LinkStar 會重新建構。",
+       templateFailedReason: '建構失敗：{reason}',
+       noTemplates: '當前叢集未返回可用模板。',
+-      weknoraStandardTemplate: 'WeKnora 標準模板',
++      weknoraStandardTemplate: "LinkStar 標準模板",
+       createStandardTemplate: '建立',
+       createStandardTemplateHint: '按當前連結設定建構，包含 DNS。之後改設定可在卡片上重建。',
+-      weknoraDesktopTemplate: 'WeKnora 桌面模板',
++      weknoraDesktopTemplate: "LinkStar 桌面模板",
+       createDesktopTemplate: '建立',
+       createDesktopTemplateHint: '從官方桌面映像建構 XFCE 圖形桌面。體積明顯大於標準模板，僅在需要圖形界面時建立。',
+       replaceStandardTemplate: '重建',
+-      replaceStandardTemplateConfirm: '將用當前設定（含 DNS）重建 WeKnora 標準模板。新模板就緒前不會刪除仍可啟動的舊模板。',
+-      desktopTemplateProvisioning: '已開始在叢集中建立 WeKnora 桌面模板，請稍後重新整理查看狀態',
++      replaceStandardTemplateConfirm: "將用當前設定（含 DNS）重建 LinkStar 標準模板。新模板就緒前不會刪除仍可啟動的舊模板。",
++      desktopTemplateProvisioning: "已開始在叢集中建立 LinkStar 桌面模板，請稍後重新整理查看狀態",
+       desktopTemplateReplaced: '已刪除原桌面模板並開始重建，請等待狀態就緒。標準（CLI）模板不受影響。',
+       desktopTemplateTag: '桌面',
+-      replaceDesktopTemplateConfirm: '將用當前設定（含 DNS）重建 WeKnora 桌面模板。新模板就緒前不會刪除仍可啟動的舊桌面模板，也不會刪除標準（CLI）模板。',
++      replaceDesktopTemplateConfirm: "將用當前設定（含 DNS）重建 LinkStar 桌面模板。新模板就緒前不會刪除仍可啟動的舊桌面模板，也不會刪除標準（CLI）模板。",
+       templateLockedBySkills: '該沙箱已安裝 Skill，技能環境綁在當前快照上，不能更換或重建運行模板。請新建一份沙箱，從新模板再裝 Skill。',
+       templateLockedByInFlight: '該沙箱正在安裝或移除 Skill，完成前不能更換或重建運行模板。',
+       templateUnnamed: '未命名模板',
+@@ -788,7 +788,7 @@
+       cubeApiKeyOptional: '可留空 ── 自建 CubeSandbox 通常無鑑權',
+       cubeApiKeyWhere: '自建叢集如何開啟鑑權',
+       cubeDnsServers: 'DNS 伺服器',
+-      cubeDnsServersHelp: '可選。寫入 WeKnora 標準模板的 nameserver（須為 IP）。留空則使用叢集預設（常見 119.29.29.29）。私網或雲上 UDP 53 出不去時，填 Cube 宿主機 /etc/resolv.conf 裡能用的地址，並避開 10/8、172.16/12、192.168/16。已有標準模板需在模板卡片上點「重建」才會生效。',
++      cubeDnsServersHelp: "可選。寫入 LinkStar 標準模板的 nameserver（須為 IP）。留空則使用叢集預設（常見 119.29.29.29）。私網或雲上 UDP 53 出不去時，填 Cube 宿主機 /etc/resolv.conf 裡能用的地址，並避開 10/8、172.16/12、192.168/16。已有標準模板需在模板卡片上點「重建」才會生效。",
+       cubeDnsServersPlaceholder: '例如 8.8.8.8，Enter新增',
+       e2bApiKeyHelp: '在 E2B 控制台的 API Keys 頁面建立，通常以 e2b_ 開頭。',
+       e2bApiKeyWhere: '前往 E2B 控制台獲取 API Key',
+@@ -818,9 +818,9 @@
+       dockerHost: 'Docker 守護行程地址',
+       dockerHostHelp: '留空跟隨本機 docker CLI（DOCKER_HOST 或當前 docker context），不必手填 /var/run/docker.sock。遠程守護行程填 tcp://host:2376，必須同時填寫 TLS 證書目錄，私網地址還要開啟「允許存取私網地址」。',
+       dockerTlsCertPath: 'TLS 證書目錄',
+-      dockerTlsCertPathHelp: 'WeKnora 所在主機上包含 ca.pem、cert.pem、key.pem 的目錄。遠程守護行程必填，證書不入庫，由部署方掛載。',
++      dockerTlsCertPathHelp: "LinkStar 所在主機上包含 ca.pem、cert.pem、key.pem 的目錄。遠程守護行程必填，證書不入庫，由部署方掛載。",
+       dockerIdleTtl: '空閒回收（秒）',
+-      dockerIdleTtlHelp: 'Docker 守護行程本身沒有空閒超時。容器多久沒有執行任何命令就會被 WeKnora 回收，會話繼續時重建。留空按 1800 秒。',
++      dockerIdleTtlHelp: "Docker 守護行程本身沒有空閒超時。容器多久沒有執行任何命令就會被 LinkStar 回收，會話繼續時重建。留空按 1800 秒。",
+       dockerCpuLimit: 'CPU 核數上限',
+       dockerCpuLimitHelp: '單個沙箱可用的 CPU 核數，0 使用內建預設。',
+       dockerMemoryLimit: '記憶體上限（MB）',
+--- /dev/null
++++ b/src/i18n/productBrand.test.ts
+@@ -0,0 +1,20 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++import { LOCALE_BUNDLES, getLocaleValueAtPath } from './localeKeyAudit'
++
++test('automation descriptions and creation hints use LinkStar in every supported language', () => {
++  for (const [locale, bundle] of Object.entries(LOCALE_BUNDLES)) {
++    for (const key of ['automation.description', 'automation.addHint', 'automation.editor.sections.basic.desc']) {
++      const text = String(getLocaleValueAtPath(bundle, key))
++      assert.match(text, /LinkStar/, `${locale}: ${key}`)
++      assert.doesNotMatch(text, /WeKnora/, `${locale}: ${key}`)
++    }
++  }
++})
++
++test('branding preserves third-party service names and protocol headers', () => {
++  const text = JSON.stringify(LOCALE_BUNDLES['zh-CN'])
++  assert.ok(text.includes('WeKnora Cloud'))
++  assert.ok(text.includes('X-WeKnora-Signature'))
++  assert.ok(text.includes('WEKNORA_'))
++})
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -7,6 +7,7 @@
+ import "tdesign-vue-next/dist/tdesign.css";
+ import "@/assets/theme/theme.css";
+ import "@/assets/theme/tdesign-overrides.less";
++import "@/assets/theme/linkstar-brand.css";
+ import "@/assets/dropdown-menu.less";
+ import "@/components/css/chat-hljs-theme.less";
+ import "@/components/css/assistant-page-fill.less";
+@@ -28,6 +29,7 @@
+ initFont();
+ 
+ async function bootstrap() {
++  document.title = "LinkStar 联星出海 · 知识库";
+   const app = createApp(App);
+ 
+   // 全局错误处理：捕获未处理的组件错误，防止白屏
+--- a/src/router/index.ts
++++ b/src/router/index.ts
+@@ -18,6 +18,8 @@
+ // the path is /platform/settings, so this route only has to own the URL.
+ // Rendering Settings.vue here would mount a second, independent copy.
+ const SettingsRouteOutlet = defineComponent({ name: 'SettingsRouteOutlet', render: () => null })
++// The single global assistant owns the conversation view on these routes.
++const AssistantWorkspaceRouteOutlet = defineComponent({ name: 'AssistantWorkspaceRouteOutlet', render: () => null })
+ 
+ function isLiteEdition(authStore: ReturnType<typeof useAuthStore>) {
+   return authStore.isLiteMode || localStorage.getItem('weknora_lite_mode') === 'true'
+@@ -176,13 +178,13 @@
+         {
+           path: "creatChat",
+           name: "globalCreatChat",
+-          component: () => import("../views/creatChat/creatChat.vue"),
++          component: AssistantWorkspaceRouteOutlet,
+           meta: { requiresInit: true, requiresAuth: true }
+         },
+         {
+           path: "knowledge-bases/:kbId/creatChat",
+           name: "kbCreatChat",
+-          component: () => import("../views/creatChat/creatChat.vue"),
++          component: AssistantWorkspaceRouteOutlet,
+           meta: { requiresInit: true, requiresAuth: true }
+         },
+         {
+--- a/src/stores/assistant.ts
++++ b/src/stores/assistant.ts
+@@ -242,7 +242,10 @@
+   watch([attachKey, pageAccess], clearActionSuggestions, { flush: 'sync' })
+   const effectiveAccessLevel = computed(() => capAssistantAccessLevel(accessLevel.value, accessCeiling.value))
+   /** The workspace's name for the assistant; empty means the default. */
+-  const displayName = computed(() => workspaceConfig.value?.display_name?.trim() || '')
++  const displayName = computed(() => {
++    const name = workspaceConfig.value?.display_name?.trim() || ''
++    return ['WeKnora 助手', 'WeKnora Assistant'].includes(name) ? 'LinkStar 联星出海助手' : name
++  })
+ 
+   const restore = () => {
+     clearActionSuggestions()
+@@ -355,6 +358,10 @@
+ 
+   const setVisible = (next: boolean) => {
+     visible.value = next
++    // Every entry, including contextual actions, opens the same workspace.
++    if (next && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
++      window.dispatchEvent(new Event('linkstar:open-assistant-workspace'))
++    }
+     try {
+       if (next) sessionStorage.setItem(storageKey(VISIBLE_KEY_PREFIX), '1')
+       else sessionStorage.removeItem(storageKey(VISIBLE_KEY_PREFIX))
+--- a/src/stores/menu.ts
++++ b/src/stores/menu.ts
+@@ -31,9 +31,6 @@
+       children: createMenuChildren()
+     },
+     { title: '', titleKey: 'menu.knowledgeBase', icon: 'zhishiku', path: 'knowledge-bases' },
+-    // Artifacts only exist where skills run in a sandbox.
+-    { title: '', titleKey: 'menu.artifacts', icon: 'artifact', path: 'artifacts', requiredCapability: 'settings.sandbox' },
+-    { title: '', titleKey: 'menu.agents', icon: 'agent', path: 'agents', requiredCapability: 'agents' },
+     { title: '', titleKey: 'menu.automations', icon: 'automation', path: 'automations' },
+     { title: '', titleKey: 'toolbox.title', icon: 'toolbox', path: 'toolbox' },
+     { title: '', titleKey: 'menu.organizations', icon: 'organization', path: 'organizations', requiredCapability: 'organizations' },
+--- /dev/null
++++ b/src/utils/loginAccount.test.ts
+@@ -0,0 +1,17 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++import { isAdminLoginAlias, normalizeLoginAccount } from './loginAccount'
++
++test('short admin login resolves to the existing account', () => {
++  for (const input of ['admin', ' ADMIN ', 'Admin']) {
++    assert.equal(isAdminLoginAlias(input), true)
++    assert.equal(normalizeLoginAccount(input), 'admin@linkstar.local')
++  }
++})
++
++test('existing email logins remain unchanged and unknown short names are not remapped', () => {
++  for (const input of ['member@example.com', 'admin@linkstar.local', 'administrator', '']) {
++    assert.equal(normalizeLoginAccount(` ${input} `), input)
++    assert.equal(isAdminLoginAlias(input), false)
++  }
++})
+--- /dev/null
++++ b/src/utils/loginAccount.ts
+@@ -0,0 +1,10 @@
++// A short login for this branded installation; the server still verifies the
++// original account and password, preserving ownership and API compatibility.
++export function isAdminLoginAlias(value: string): boolean {
++  return value.trim().toLowerCase() === 'admin'
++}
++
++export function normalizeLoginAccount(value: string): string {
++  const account = value.trim()
++  return isAdminLoginAlias(account) ? `${account.toLowerCase()}@linkstar.local` : account
++}
+--- a/src/views/agent/AgentList.vue
++++ b/src/views/agent/AgentList.vue
+@@ -6,9 +6,12 @@
+           <div class="title-row" style="--wails-draggable: drag">
+             <h2 style="--wails-draggable: drag">
+               <ResourceIcon type="agent" :size="24" />
+-              {{ $t('agent.title') }}
++              专用助手
+             </h2>
+             <div class="header-actions" :class="{ 'header-actions-lite': authStore.isLiteMode }" style="--wails-draggable: no-drag">
++              <t-button variant="text" theme="default" size="small" @click="router.push({ name: 'globalCreatChat' })">
++                返回新对话
++              </t-button>
+               <ResourceListToolbar v-if="authStore.isLiteMode" hide-scopes v-model="spaceSelection" v-model:query="keyword" />
+               <ResourceSortControl v-model="selectedResourceSort" />
+               <t-tooltip v-if="authStore.hasRole('contributor')" :content="$t('agent.createAgent')" placement="bottom">
+@@ -32,7 +35,7 @@
+               </t-tooltip>
+             </div>
+           </div>
+-          <p class="header-subtitle" style="--wails-draggable: drag">{{ $t('agent.subtitle') }}</p>
++          <p class="header-subtitle" style="--wails-draggable: drag">为特定任务设置对话规则、知识范围和可用工具。</p>
+         </div>
+       </div>
+       <ResourceListToolbar v-if="!authStore.isLiteMode" v-model="spaceSelection" v-model:query="keyword" :count-all="allAgentsCount"
+@@ -1367,9 +1370,9 @@
+ )
+ 
+ // 分组折叠：ephemeral，只在当前会话生效。和 KnowledgeBaseList 共用同一套
+-// 思路——空 Set = 全展开，避免新增分段还得维护默认值。
++// 思路；内置模板默认收起，日常任务统一从新对话进入。
+ type AgentSectionKey = 'builtin' | 'mine' | 'tenantOthers' | 'sharedByMe' | 'sharedEditable' | 'sharedReadonly'
+-const collapsedAgentSections = ref<Set<AgentSectionKey>>(new Set())
++const collapsedAgentSections = ref<Set<AgentSectionKey>>(new Set(['builtin']))
+ const isAgentSectionCollapsed = (key: AgentSectionKey) => {
+   // Lite 隐藏了「我创建的」折叠入口，对应卡片始终展开。
+   if (authStore.isLiteMode && key === 'mine') return false
+@@ -1558,7 +1561,7 @@
+ })
+ const visibleResultCount = computed(() => spaceSelection.value === 'mine' ? sortedMineAgents.value.length : spaceSelectionOrgId.value ? sortedSpaceAgentsList.value.length : filteredAgents.value.length)
+ // A new search reveals matching rows even if their group was previously collapsed.
+-watch(keyword, () => { collapsedAgentSections.value = new Set() })
++watch(keyword, () => { collapsedAgentSections.value = new Set(keyword.value.trim() ? [] : ['builtin']) })
+ </script>
+ 
+ <style scoped lang="less">
+--- a/src/views/artifacts/ArtifactLibrary.vue
++++ b/src/views/artifacts/ArtifactLibrary.vue
+@@ -1,8 +1,8 @@
+ <template>
+-  <div class="artifact-library">
++  <div class="artifact-library" :class="{ 'is-embedded': embedded }">
+     <div class="header" style="--wails-draggable: drag">
+       <div class="header-title" style="--wails-draggable: drag">
+-        <h2 style="--wails-draggable: drag">
++        <h2 v-if="!embedded" style="--wails-draggable: drag">
+           <ResourceIcon type="artifact" :size="24" />
+           {{ $t('artifactLibrary.title') }}
+         </h2>
+@@ -143,6 +143,7 @@
+     <t-drawer
+       v-model:visible="previewVisible"
+       class="artifact-library-preview"
++      :z-index="2300"
+       placement="right"
+       size="min(880px, 92vw)"
+       attach="body"
+@@ -238,6 +239,8 @@
+ import DocumentPreview from '@/components/document-preview.vue'
+ import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
+ 
++const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
++const emit = defineEmits<{ 'open-session': [sessionId: string] }>()
+ const PAGE_SIZE = 30
+ const SEARCH_DEBOUNCE_MS = 300
+ 
+@@ -246,8 +249,8 @@
+ const router = useRouter()
+ const confirmDelete = useConfirmDelete()
+ 
+-const category = ref<ArtifactCategory>(parseArtifactCategory(route.query.type))
+-const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
++const category = ref<ArtifactCategory>(props.embedded ? 'all' : parseArtifactCategory(route.query.type))
++const keyword = ref(!props.embedded && typeof route.query.q === 'string' ? route.query.q : '')
+ const items = ref<ArtifactLibraryItem[]>([])
+ const total = ref(0)
+ const page = ref(0)
+@@ -322,6 +325,7 @@
+ }
+ 
+ function syncQuery() {
++  if (props.embedded) return
+   const query = { ...route.query }
+   if (category.value === 'all') delete query.type
+   else query.type = category.value
+@@ -362,7 +366,8 @@
+ 
+ function openSession(item: ArtifactLibraryItem) {
+   previewVisible.value = false
+-  void router.push(`/platform/chat/${item.session_id}`)
++  if (props.embedded) emit('open-session', item.session_id)
++  else void router.push(`/platform/chat/${item.session_id}`)
+ }
+ 
+ function itemKey(item: ArtifactLibraryItem) {
+@@ -471,6 +476,8 @@
+ 
+ .artifact-library { .resource-list-content(); }
+ 
++.artifact-library.is-embedded { padding: 20px 24px 0; }
++
+ .header {
+   display: flex;
+   align-items: center;
+--- a/src/views/auth/Login.vue
++++ b/src/views/auth/Login.vue
+@@ -96,30 +96,12 @@
+     </div>
+ 
+     <!-- Logo - Top Left -->
+-    <a href="https://github.com/Tencent/WeKnora" target="_blank" class="header-logo" :title="$t('common.github')">
+-      <img src="@/assets/img/weknora.png" alt="WeKnora" class="logo-image" />
++    <a href="/" class="header-logo" title="LinkStar 联星出海">
++      <LinkStarBrand />
+     </a>
+ 
+     <!-- Header Links - Top Right -->
+     <div class="header-links">
+-      <a href="https://weknora.weixin.qq.com" target="_blank" class="header-link" :title="$t('common.website')">
+-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+-          stroke-linecap="round">
+-          <circle cx="12" cy="12" r="10" />
+-          <line x1="2" y1="12" x2="22" y2="12" />
+-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+-        </svg>
+-        <span class="link-text">{{ $t('common.website') }}</span>
+-      </a>
+-
+-      <a href="https://github.com/Tencent/WeKnora" target="_blank" class="header-link" :title="$t('common.info')">
+-        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+-          <path
+-            d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+-        </svg>
+-        <span class="link-text">GitHub</span>
+-      </a>
+-
+       <div class="language-switch">
+         <button @click="toggleLanguageMenu" class="header-link" :title="currentLangOption?.label">
+           <span class="lang-flag-icon">{{ currentLangOption?.flag }}</span>
+@@ -201,9 +183,9 @@
+           <div class="form-content">
+             <t-form ref="formRef" :data="formData" :rules="formRules" @submit="handleLogin" layout="vertical"
+               label-align="top">
+-              <t-form-item :label="$t('auth.email')" name="email">
+-                <t-input v-model="formData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
+-                  autocomplete="email" size="large" :disabled="loading" />
++              <t-form-item label="账号" name="email">
++                <t-input v-model="formData.email" placeholder="请输入 admin 或邮箱" type="text"
++                  autocomplete="username" size="large" :disabled="loading" />
+               </t-form-item>
+ 
+               <t-form-item :label="$t('auth.password')" name="password">
+@@ -337,6 +319,8 @@
+ </template>
+ 
+ <script setup lang="ts">
++import { isAdminLoginAlias } from '@/utils/loginAccount'
++import LinkStarBrand from "@/components/LinkStarBrand.vue";
+ import { ref, reactive, nextTick, onMounted, onBeforeUnmount, computed } from 'vue'
+ import { useRoute, useRouter } from 'vue-router'
+ import { MessagePlugin } from 'tdesign-vue-next'
+@@ -467,8 +451,8 @@
+ // Login form validation rules
+ const formRules = computed(() => ({
+   email: [
+-    { required: true, message: t('auth.emailRequired'), type: 'error' },
+-    { email: true, message: t('auth.emailInvalid'), type: 'error' }
++    { required: true, message: '请输入账号', type: 'error' },
++    ...(isAdminLoginAlias(formData.email) ? [] : [{ email: true, message: '请输入 admin 或有效邮箱', type: 'error' }])
+   ],
+   password: [
+     { required: true, message: t('auth.passwordRequired'), type: 'error' },
+@@ -841,7 +825,7 @@
+   min-height: 100%;
+   overflow: hidden;
+   position: relative;
+-  background: linear-gradient(225deg, #022c22 0%, #064e3b 15%, #065f46 25%, #047857 38%, #059669 50%, #07C05F 65%, #10B981 78%, #34D399 90%, #6EE7B7 100%);
++  background: linear-gradient(135deg, #171e38 0%, #252f54 45%, #465c94 80%, #bf884e 100%);
+ 
+   &::before {
+     content: '';
+@@ -1826,7 +1810,7 @@
+ <style lang="less">
+ html[theme-mode="dark"] {
+   .login-layout {
+-    background: linear-gradient(225deg, #011a14 0%, #032e22 15%, #043a2c 25%, #05503d 38%, #046647 50%, #038a56 65%, #049b60 78%, #06a06a 90%, #07b074 100%);
++    background: linear-gradient(135deg, #13192c 0%, #26345b 70%, #765431 100%);
+   }
+ 
+   .knowledge-node {
+--- a/src/views/chat/components/ToolApprovalCard.vue
++++ b/src/views/chat/components/ToolApprovalCard.vue
+@@ -345,7 +345,7 @@
+ 
+ const targetLabel = computed(() => (
+   t('agentStream.toolApproval.targetWithTool', {
+-    service: props.serviceName,
++    service: isOperation.value ? 'LinkStar' : props.serviceName,
+     tool: props.mcpToolName,
+   })
+ ))
+--- a/src/views/knowledge/components/FAQEntryManager.vue
++++ b/src/views/knowledge/components/FAQEntryManager.vue
+@@ -2393,10 +2393,10 @@
+ // 示例数据
+ const exampleData: FAQEntryPayload[] = [
+   {
+-    standard_question: '什么是 WeKnora？',
+-    answers: ['WeKnora 是一个智能知识库管理系统', '它支持多种知识库类型和导入方式'],
+-    similar_questions: ['WeKnora 是什么？', '介绍一下 WeKnora'],
+-    negative_questions: ['这不是 WeKnora', '与 WeKnora 无关'],
++    standard_question: '什么是 LinkStar？',
++    answers: ['LinkStar 是一个智能知识库管理系统', '它支持多种知识库类型和导入方式'],
++    similar_questions: ['LinkStar 是什么？', '介绍一下 LinkStar'],
++    negative_questions: ['这不是 LinkStar', '与 LinkStar 无关'],
+     tag_name: '产品介绍',
+   },
+   {
+--- a/src/views/knowledge/settings/chunkingSamples.ts
++++ b/src/views/knowledge/settings/chunkingSamples.ts
+@@ -10,13 +10,13 @@
+   text: string
+ }
+ 
+-const MARKDOWN_SAMPLE = `# WeKnora 知识框架
+-
+-WeKnora 是一个基于 LLM 的开源企业知识框架，集 RAG 问答、ReAct 智能体、Wiki 知识图谱于一体。本文介绍其设计动机、架构与典型用法。
++const MARKDOWN_SAMPLE = `# LinkStar 产品知识库
++
++LinkStar 产品知识库用于集中管理资料，提供知识检索、助手整理与 Wiki 导航。本文为分块预览示例，介绍相关设计与典型用法。
+ 
+ ## 设计动机
+ 
+-企业内部知识散落在 Confluence、飞书、Notion、Git 仓库等多种系统，传统全文检索难以理解语义，单一 LLM 又缺少可信赖的上下文来源。WeKnora 的目标是：
++企业内部知识散落在 Confluence、飞书、Notion、Git 仓库等多种系统，传统全文检索难以理解语义，单一 LLM 又缺少可信赖的上下文来源。LinkStar 的目标是：
+ 
+ - **多源接入**：把分散内容统一抽取、清洗、向量化
+ - **多策略检索**：稠密、稀疏、知识图谱多路召回 + RRF 融合
+@@ -71,7 +71,7 @@
+ 
+ ## 架构概览
+ 
+-WeKnora 后端采用清晰的分层架构：
++LinkStar 后端采用清晰的分层架构：
+ 
+ \`\`\`
+ ┌────────────────────────┐
+@@ -109,7 +109,7 @@
+ - 故障排查：\`website-docs/01-getting-started/05-troubleshooting.md\`
+ - 产品介绍：\`website-docs/01-getting-started/01-introduction.md\``
+ 
+-const FAQ_SAMPLE = `# WeKnora 部署与使用 FAQ
++const FAQ_SAMPLE = `# LinkStar 部署与使用 FAQ
+ 
+ 本文档汇总社区与内部用户最常问到的问题，按"安装 / 配置 / 检索 / 模型 / 性能"分类。
+ 
+--- a/src/views/platform/index.vue
++++ b/src/views/platform/index.vue
+@@ -1,13 +1,23 @@
+ <template>
+     <div class="main" ref="dropzone" :style="{ '--sidebar-width': `${uiStore.sidebarDisplayWidth}px` }">
+         <Menu></Menu>
+-        <div v-if="isRouterAlive" class="platform-route-outlet">
++        <div v-if="isRouterAlive" v-show="!isAssistantWorkspace" class="platform-route-outlet">
+             <RouterView />
+         </div>
+-        <!-- WeKnora 助手：停靠时作为布局右栏挤压页面，悬浮时浮在页面上；都不加遮罩，
+-             跨页面保留会话，从侧栏、右侧边缘按钮或命令面板唤出（设置里可选） -->
+-        <AssistantPanel />
+-        <AssistantLauncher />
++        <!-- 新对话使用全页助手；跨页面保留会话，页面内的助手操作回到同一工作台。 -->
++        <AssistantPanel :workspace="isAssistantWorkspace" @open-artifacts="artifactsVisible = true" />
++        <t-drawer v-model:visible="artifactsVisible" class="assistant-files-drawer"
++            placement="right" size="min(1000px, 95vw)" attach="body" :z-index="2000"
++            :footer="false" :close-on-overlay-click="true" :close-on-esc-keydown="true">
++            <template #header>
++                <div class="assistant-files-drawer__header">
++                    <span>生成的文件</span>
++                    <button type="button" class="assistant-files-drawer__close" aria-label="关闭生成的文件"
++                        @click="artifactsVisible = false"><t-icon name="close" size="20px" /></button>
++                </div>
++            </template>
++            <ArtifactLibrary v-if="artifactsVisible" embedded @open-session="openArtifactSession" />
++        </t-drawer>
+         <AssistantPageBridge />
+         <div class="upload-mask" v-show="ismask">
+             <UploadMask></UploadMask>
+@@ -24,26 +34,59 @@
+ </template>
+ <script setup lang="ts">
+ import Menu from '@/components/menu.vue'
+-import { ref, onMounted, onUnmounted, nextTick, provide, watch } from 'vue';
++import { computed, defineAsyncComponent, ref, onMounted, onUnmounted, nextTick, provide, watch } from 'vue';
+ import { useRoute, useRouter } from 'vue-router'
+ import UploadMask from '@/components/upload-mask.vue'
+ import Settings from '@/views/settings/Settings.vue'
+ import GlobalCommandPalette from '@/components/GlobalCommandPalette.vue'
+ import AssistantPanel from '@/components/assistant/AssistantPanel.vue'
+-import AssistantLauncher from '@/components/assistant/AssistantLauncher.vue'
+ import AssistantPageBridge from '@/components/assistant/AssistantPageBridge.vue'
+ import UploadTasksPanel from '@/components/upload-tasks/UploadTasksPanel.vue'
+ import NewUserGuide from '@/components/NewUserGuide.vue'
+ import { useCommandPaletteStore } from '@/stores/commandPalette'
+ import { useChatResourcesStore } from '@/stores/chatResources'
+ import { useUIStore } from '@/stores/ui'
++import { useAssistantStore } from '@/stores/assistant'
+ import { getKnowledgeBaseById } from '@/api/knowledge-base/index'
+ import { MessagePlugin } from 'tdesign-vue-next'
+ import { useI18n } from 'vue-i18n'
+ import { collectDroppedFiles } from './collectDroppedFiles'
++import { getSession } from '@/api/chat'
++
++const ArtifactLibrary = defineAsyncComponent(() => import('@/views/artifacts/ArtifactLibrary.vue'));
++const artifactsVisible = ref(false);
+ 
+ const route = useRoute();
+ const router = useRouter();
++const assistant = useAssistantStore();
++const isAssistantWorkspace = computed(() => ['globalCreatChat', 'kbCreatChat'].includes(String(route.name)));
++const openAssistantWorkspace = () => {
++    if (!isAssistantWorkspace.value) void router.push({ name: 'globalCreatChat' });
++};
++watch(isAssistantWorkspace, active => {
++    if (active) assistant.open();
++    else {
++        artifactsVisible.value = false;
++        assistant.close();
++    }
++}, { immediate: true });
++async function openArtifactSession(sessionId: string) {
++    try {
++        const res = await getSession(sessionId);
++        if (res?.data?.kind === 'assistant') {
++            assistant.setSession(sessionId);
++            assistant.open();
++            artifactsVisible.value = false;
++        } else {
++            await router.push(`/platform/chat/${sessionId}`);
++            artifactsVisible.value = false;
++        }
++    } catch {
++        MessagePlugin.error('无法打开原对话，请稍后重试');
++    }
++}
++onMounted(() => window.addEventListener('linkstar:open-assistant-workspace', openAssistantWorkspace));
++onUnmounted(() => window.removeEventListener('linkstar:open-assistant-workspace', openAssistantWorkspace));
+ const commandPaletteStore = useCommandPaletteStore();
+ const uiStore = useUIStore();
+ let ismask = ref(false)
+@@ -251,6 +294,36 @@
+ });
+ </script>
+ <style lang="less">
++.assistant-files-drawer .t-drawer__body {
++    display: flex;
++    min-height: 0;
++    padding: 0;
++    overflow: hidden;
++}
++
++.assistant-files-drawer__header {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    width: 100%;
++}
++
++.assistant-files-drawer__close {
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    width: 32px;
++    height: 32px;
++    padding: 0;
++    border: 0;
++    border-radius: 6px;
++    background: transparent;
++    color: var(--td-text-color-secondary);
++    cursor: pointer;
++    &:hover { background: var(--td-bg-color-container-hover); }
++    &:focus-visible { outline: 2px solid var(--td-brand-color); }
++}
++
+ .main {
+     display: flex;
+     align-items: stretch;
+--- a/src/views/settings/AssistantSettings.test.ts
++++ b/src/views/settings/AssistantSettings.test.ts
+@@ -70,6 +70,9 @@
+     '@/stores/auth': { useAuthStore: () => auth },
+     '@/stores/assistant': stores,
+     '@/api/assistant': api,
++    'vue-router': { useRouter: () => ({ push: async () => {} }) },
++    '@/stores/ui': { useUIStore: () => ({ closeSettings() {} }) },
++    '@/stores/deploymentCapabilities': { useDeploymentCapabilitiesStore: () => ({ isSupported: () => true }) },
+   }).default
+   const scope = vue.effectScope()
+   const state = scope.run(() => component.setup({}, { expose() {} })) as {
+--- a/src/views/settings/AssistantSettings.vue
++++ b/src/views/settings/AssistantSettings.vue
+@@ -1,8 +1,8 @@
+ <template>
+   <div class="assistant-settings">
+     <div class="section-header">
+-      <h2>{{ t('assistantSettings.title') }}</h2>
+-      <p class="section-description">{{ t('assistantSettings.description', { name: assistantName }) }}</p>
++      <h2>助手配置</h2>
++      <p class="section-description">管理 {{ assistantName }} 的名称、操作权限和专用助手。</p>
+     </div>
+ 
+     <div class="intro">
+@@ -36,32 +36,6 @@
+         </div>
+       </div>
+ 
+-      <div class="setting-row">
+-        <div class="setting-info">
+-          <label>{{ t('assistantSettings.entryLabel') }}</label>
+-          <p class="desc">{{ t('assistantSettings.entryDescription', { shortcut: `${modKey}K` }) }}</p>
+-        </div>
+-        <div class="setting-control">
+-          <t-radio-group :value="assistant.entry" @change="(value: AssistantEntry) => assistant.setEntry(value)">
+-            <t-radio-button value="sidebar">{{ t('assistantSettings.entries.sidebar') }}</t-radio-button>
+-            <t-radio-button value="launcher">{{ t('assistantSettings.entries.launcher') }}</t-radio-button>
+-            <t-radio-button value="palette">{{ t('assistantSettings.entries.palette') }}</t-radio-button>
+-          </t-radio-group>
+-        </div>
+-      </div>
+-
+-      <div class="setting-row">
+-        <div class="setting-info">
+-          <label>{{ t('assistantSettings.layoutLabel') }}</label>
+-          <p class="desc">{{ t('assistantSettings.layoutDescription') }}</p>
+-        </div>
+-        <div class="setting-control">
+-          <t-radio-group :value="assistant.layout" @change="(value: AssistantLayout) => assistant.setLayout(value)">
+-            <t-radio-button value="docked">{{ t('assistantSettings.layouts.docked') }}</t-radio-button>
+-            <t-radio-button value="floating">{{ t('assistantSettings.layouts.floating') }}</t-radio-button>
+-          </t-radio-group>
+-        </div>
+-      </div>
+     </div>
+ 
+     <h3 class="group-title">
+@@ -94,6 +68,18 @@
+         </div>
+       </div>
+     </div>
++    <details v-if="canConfigureAgents" class="advanced-settings">
++      <summary>高级配置</summary>
++      <div class="setting-row">
++        <div class="setting-info">
++          <label>专用助手</label>
++          <p class="desc">为特定任务设置对话规则、知识范围和可用工具。</p>
++        </div>
++        <div class="setting-control">
++          <t-button variant="outline" @click="openAgentConfiguration">管理专用助手</t-button>
++        </div>
++      </div>
++    </details>
+   </div>
+ </template>
+ 
+@@ -102,7 +88,10 @@
+ import { MessagePlugin } from 'tdesign-vue-next'
+ import { useI18n } from 'vue-i18n'
+ import { useAuthStore } from '@/stores/auth'
+-import { useAssistantStore, type AssistantEntry, type AssistantLayout } from '@/stores/assistant'
++import { useAssistantStore } from '@/stores/assistant'
++import { useRouter } from 'vue-router'
++import { useUIStore } from '@/stores/ui'
++import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
+ import {
+   ASSISTANT_ACCESS_LEVELS,
+   DEFAULT_ASSISTANT_ACCESS_LEVEL,
+@@ -117,11 +106,18 @@
+ const { t } = useI18n()
+ const authStore = useAuthStore()
+ const assistant = useAssistantStore()
++const router = useRouter()
++const uiStore = useUIStore()
++const capabilities = useDeploymentCapabilitiesStore()
++const canConfigureAgents = computed(() => capabilities.isSupported('agents') && authStore.hasRole('contributor'))
++async function openAgentConfiguration() {
++  await router.push({ name: 'agentList' })
++  uiStore.closeSettings()
++}
+ const workspaceOwner = computed(() => `${authStore.user?.id}:${authStore.effectiveTenantId}`)
+ 
+ const canEdit = computed(() => authStore.canAccessAllTenants || authStore.hasRole('admin'))
+ const assistantName = computed(() => assistant.displayName || t('assistant.title'))
+-const modKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+ 
+ const withinCeiling = (level: AssistantAccessLevel) =>
+   capAssistantAccessLevel(level, assistant.accessCeiling) === level
+@@ -241,4 +237,15 @@
+ .setting-control {
+   .setting-control();
+ }
++
++.advanced-settings {
++  margin-top: 28px;
++  border-top: 1px solid var(--td-component-stroke);
++  padding-top: 20px;
++  summary {
++    cursor: pointer;
++    color: var(--td-text-color-secondary);
++    font-weight: 500;
++  }
++}
+ </style>
+--- a/src/views/settings/Settings.vue
++++ b/src/views/settings/Settings.vue
+@@ -3,10 +3,16 @@
+     @close="modalShell.requestClose">
+     <template #nav>
+       <template v-for="group in navGroups" :key="group.key">
+-        <div class="nav-group-title">{{ group.label }}</div>
++        <button v-if="group.collapsible" type="button" class="nav-group-title advanced-toggle"
++          :aria-expanded="advancedOpen" @click="advancedOpen = !advancedOpen">
++          <span>{{ group.label }}</span>
++          <t-icon :name="advancedOpen ? 'chevron-down' : 'chevron-right'" size="14px" />
++        </button>
++        <div v-else-if="group.label" class="nav-group-title">{{ group.label }}</div>
++        <template v-if="!group.collapsible || advancedOpen">
+         <template v-for="item in group.items" :key="item.key">
+           <div :class="['nav-item', {
+-            'active': currentSection === item.key,
++            'active': currentSection === item.key || item.children?.some(child => child.key === currentSection),
+             'has-submenu': item.children && item.children.length > 0,
+             'expanded': expandedMenus.includes(item.key)
+           }]" @click="handleNavClick(item)">
+@@ -51,12 +57,13 @@
+           <Transition name="submenu">
+             <div v-if="item.children && expandedMenus.includes(item.key)" class="submenu">
+               <div v-for="(child, childIndex) in item.children" :key="childIndex"
+-                :class="['submenu-item', { 'active': currentSubSection === child.key }]"
++                :class="['submenu-item', { 'active': currentSection === child.key }]"
+                 @click.stop="handleSubMenuClick(item.key, child.key)">
+                 <span class="submenu-label">{{ child.label }}</span>
+               </div>
+             </div>
+           </Transition>
++        </template>
+         </template>
+       </template>
+     </template>
+@@ -258,6 +265,7 @@
+ import { SETTINGS_SECTION_CAPABILITY, skillSettingsSupported } from '@/config/deploymentCapabilities'
+ import { isToolboxSection, toolboxLocation } from '@/config/toolbox'
+ import { hostSkillsOnly } from '@/utils/skillTarget'
++import { buildSettingsNavigation, type SettingsNavItem as NavItem } from '@/config/settingsNavigation'
+ import {
+   buildSettingsRouteQuery,
+   integrationSectionKey,
+@@ -287,19 +295,7 @@
+ const currentSubSection = ref<string>('')
+ const expandedMenus = ref<string[]>([])
+ 
+-type NavItem = {
+-  key: string
+-  icon: string
+-  label: string
+-  emoji?: string
+-  children?: Array<{ key: string; label: string }>
+-}
+-
+-type NavGroup = {
+-  key: string
+-  label: string
+-  items: NavItem[]
+-}
++const advancedOpen = ref(false)
+ 
+ // 设置二级导航的最低可见角色来自 settingsAccess.ts，和
+ // internal/router/router.go 的守卫矩阵对齐。
+@@ -392,7 +388,7 @@
+     { key: 'system-audit-log', icon: 'history', label: t('system.globalSettings.audit.tabLabel') },
+     { key: 'userprofile', icon: 'user', label: t('userProfile.title') },
+     { key: 'mymemory', icon: 'bookmark', label: t('memorySettings.title') },
+-    { key: 'assistant', icon: 'assistant', label: t('assistantSettings.title') },
++    { key: 'assistant', icon: 'assistant', label: '助手配置' },
+     { key: 'envvars', icon: 'key', label: envNavLabel() },
+     { key: 'credentialvault', icon: 'lock-on', label: t('credentialVault.title') },
+     { key: 'tenant', icon: 'user-circle', label: t('settings.tenantInfo') },
+@@ -408,94 +404,29 @@
+   return all.filter((it) => canSeeSection(it.key) && isSectionSupported(it.key))
+ })
+ 
+-const navGroups = computed<NavGroup[]>(() => {
+-  const itemMap = new Map(navItems.value.map((item) => [item.key, item]))
+-  const pickItems = (keys: string[]) => keys.map((key) => itemMap.get(key)).filter(Boolean) as NavItem[]
+-  // 分组：账户 → 空间 → 模型 → 发布集成 → 数据与扩展 → 系统管理 → 平台
+-  // 关键调整：把个人偏好(general)和用户信息收进「账户」；
+-  // 把空间内功能开关(chathistory)从「平台」挪到「空间」；
+-  // 把检索引擎和外部集成合并为「数据与扩展」，避免两个 2~3 项的窄分组。
+-  return [
+-    {
+-      key: 'account',
+-      label: t('settings.navGroups.account'),
+-      items: pickItems(['general', 'userprofile', 'assistant', 'mymemory', 'envvars', 'credentialvault']),
+-    },
+-    {
+-      key: 'workspace',
+-      label: t('settings.navGroups.workspace'),
+-      items: pickItems(['tenant', 'members', 'defaults', 'chathistory', 'memory']),
+-    },
+-    {
+-      key: 'models_runtime',
+-      label: t('settings.navGroups.modelsRuntime'),
+-      items: pickItems(['models', 'ollama', 'weknoracloud']),
+-    },
+-    {
+-      key: 'integrations',
+-      label: t('integrations.title'),
+-      items: pickItems(INTEGRATION_PREVIEW_ITEMS.map((item) => integrationSectionKey(item.key))),
+-    },
+-    {
+-      key: 'data_extensions',
+-      label: t('settings.navGroups.dataExtensions'),
+-      items: pickItems([
+-        'vectorstore',
+-        'parser',
+-        'storage',
+-        'sandbox',
+-        'websearch',
+-      ]),
+-    },
+-    {
+-      key: 'system_administration',
+-      label: t('settings.navGroups.systemAdministration'),
+-      items: pickItems(['system-global', 'model-catalog', 'runtime-queues', 'platform-api-keys', 'system-audit-log']),
+-    },
+-    {
+-      key: 'platform',
+-      label: t('settings.navGroups.platform'),
+-      items: pickItems(['system']),
+-    },
+-  ].filter((group) => group.items.length > 0)
+-})
++const navGroups = computed(() => buildSettingsNavigation(navItems.value))
+ 
+ // 导航项点击处理
+-const handleNavClick = (item: any) => {
+-  if (item.children && item.children.length > 0) {
+-    // 有子菜单，切换展开状态
++const handleNavClick = (item: NavItem) => {
++  if (item.children?.length) {
+     const index = expandedMenus.value.indexOf(item.key)
+-    if (index > -1) {
+-      expandedMenus.value.splice(index, 1)
+-    } else {
+-      expandedMenus.value.push(item.key)
+-    }
+-    currentSubSection.value = item.children[0].key
++    if (index > -1) expandedMenus.value.splice(index, 1)
++    else expandedMenus.value.push(item.key)
++    if (item.children.some(child => child.key === currentSection.value)) return
++    currentSection.value = item.children[0].key
+   } else {
+-    currentSubSection.value = ''
+-  }
+-
+-  // 切换到对应页面，并同步 URL 为 ?section=<navKey>（含 integration-claw）。
+-  // 否则从其它 section 点进来时 query 不变，路由监听会把内容拉回去。
+-  currentSection.value = item.key
+-  syncSettingsRoute(item.key)
+-}
+-
+-// 子菜单点击处理
+-const handleSubMenuClick = (parentKey: string, childKey: string) => {
+-  currentSection.value = parentKey
+-  currentSubSection.value = childKey
+-
+-  // 滚动到对应的模型类型区域
+-  setTimeout(() => {
+-    const element = document.querySelector(`[data-model-type="${childKey}"]`)
+-    if (element) {
+-      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+-    }
+-  }, 100)
+-}
+-
+-// 控制弹窗显示
++    currentSection.value = item.key
++  }
++  currentSubSection.value = ''
++  syncSettingsRoute(currentSection.value)
++}
++
++const handleSubMenuClick = (_parentKey: string, childKey: string) => {
++  currentSection.value = childKey
++  currentSubSection.value = ''
++  syncSettingsRoute(childKey)
++}
++
+ const visible = computed(() => {
+   return route.path === '/platform/settings' || uiStore.showSettingsModal
+ })
+@@ -612,6 +543,20 @@
+   }
+ })
+ 
++watch([currentSection, visible], ([section, isVisible]) => {
++  if (!isVisible) {
++    advancedOpen.value = false
++    expandedMenus.value = []
++    return
++  }
++  for (const group of navGroups.value) {
++    const parent = group.items.find(item => item.key === section || item.children?.some(child => child.key === section))
++    if (!parent) continue
++    if (group.collapsible) advancedOpen.value = true
++    if (parent.children?.length && !expandedMenus.value.includes(parent.key)) expandedMenus.value.push(parent.key)
++  }
++}, { immediate: true })
++
+ // Esc / 遮罩点击关闭（与其他设置类弹窗共用同一壳层交互）
+ const modalShell = useModalShell({
+   visible: () => visible.value,
+@@ -677,6 +622,22 @@
+   transition: transform var(--app-motion-base) ease;
+ }
+ 
++ .advanced-toggle {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  width: 100%;
++  margin-top: 18px;
++  border: 0;
++  border-top: 1px solid var(--td-component-stroke);
++  padding-top: 18px;
++  background: transparent;
++  font-family: inherit;
++  text-align: left;
++  cursor: pointer;
++  &:focus-visible { outline: 2px solid var(--td-brand-color); }
++}
++
+ /* 子菜单 */
+ .submenu {
+   margin-left: 28px;
+--- a/src/views/settings/settingsNavigation.test.ts
++++ b/src/views/settings/settingsNavigation.test.ts
+@@ -6,6 +6,7 @@
+ import { computed } from 'vue'
+ import { INTEGRATION_PREVIEW_ITEMS } from '../../config/integrations'
+ import { integrationSectionKey } from '../../config/settingsRoute'
++import { buildSettingsNavigation } from '../../config/settingsNavigation'
+ 
+ // Exercise the actual sidebar grouping without mounting the settings panels.
+ const source = readFileSync(new URL('./Settings.vue', import.meta.url), 'utf8')
+@@ -28,15 +29,18 @@
+     t: (key: string) => key,
+     integrationSectionKey,
+     INTEGRATION_PREVIEW_ITEMS,
++    buildSettingsNavigation,
+   }) as Array<{ key: string; items: Array<{ key: string }> }>
+-  const integrationGroup = groups.find((group) => group.key === 'integrations')
+-  return Array.from(integrationGroup?.items ?? [], (item) => item.key)
++  return groups.flatMap(group => group.items.flatMap((item: any) => item.children || [item]))
++    .map((item: any) => item.key).filter((key: string) => key.startsWith('integration-'))
+ }
+ 
+ const integrationKeys = INTEGRATION_PREVIEW_ITEMS.map((item) => integrationSectionKey(item.key))
+ 
+-test('settings sidebar includes every registered integration, including CLI, in navigation order', () => {
+-  assert.deepEqual(integrationMenu(['general', ...integrationKeys]), integrationKeys)
++test('settings navigation preserves all integrations with API in the common group', () => {
++  assert.deepEqual(integrationMenu(['general', ...integrationKeys]), [
++    'integration-api', ...integrationKeys.filter(key => key !== 'integration-api'),
++  ])
+ })
+ 
+ test('settings sidebar preserves visibility filtering without hiding CLI', () => {

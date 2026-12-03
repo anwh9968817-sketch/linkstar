@@ -242,6 +242,107 @@ class DemoRecord(Entity, Scoped, Base):
     content: Mapped[dict] = mapped_column(JSONB)
 
 
+class KnowledgeDocument(Entity, Scoped, Base):
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (UniqueConstraint("org_id", "source_url"),)
+    source_url: Mapped[str]
+    product_key: Mapped[str]
+    title: Mapped[str] = mapped_column(default="待同步飞书文档")
+    enabled: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None]
+    current_sha256: Mapped[str | None]
+
+
+class KnowledgeVersion(Entity, Scoped, Base):
+    __tablename__ = "knowledge_versions"
+    __table_args__ = (UniqueConstraint("document_id", "sha256"),)
+    document_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_documents.id"))
+    source_revision: Mapped[int]
+    sha256: Mapped[str]
+    content: Mapped[dict] = mapped_column(JSONB)
+    state: Mapped[str] = mapped_column(default="pending")
+    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeSyncJob(Entity, Scoped, Base):
+    __tablename__ = "knowledge_sync_jobs"
+    document_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_documents.id"))
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    state: Mapped[str] = mapped_column(default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+    lease_token: Mapped[str | None]
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None]
+    version_id: Mapped[UUID | None] = mapped_column(ForeignKey("knowledge_versions.id"))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeCollection(Entity, Scoped, Base):
+    __tablename__ = "knowledge_collections"
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(default="")
+    product_key: Mapped[str] = mapped_column(default="", index=True)
+    draft_content: Mapped[dict | None] = mapped_column(JSONB)
+    draft_text: Mapped[str] = mapped_column(default="")
+    source_refs: Mapped[list] = mapped_column(JSONB, default=list)
+    revision: Mapped[int] = mapped_column(default=1)
+    current_publication_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "knowledge_publications.id",
+            use_alter=True,
+            name="fk_collection_current_publication",
+        )
+    )
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class KnowledgePublication(Entity, Scoped, Base):
+    __tablename__ = "knowledge_publications"
+    __table_args__ = (UniqueConstraint("collection_id", "version"),)
+    collection_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_collections.id"))
+    version: Mapped[int]
+    title: Mapped[str]
+    product_key: Mapped[str] = mapped_column(default="", index=True)
+    content: Mapped[dict | None] = mapped_column(JSONB)
+    text: Mapped[str]
+    source_refs: Mapped[list] = mapped_column(JSONB, default=list)
+    departments: Mapped[list] = mapped_column(JSONB)
+    published_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+
+
+class KnowledgeSummaryJob(Entity, Scoped, Base):
+    __tablename__ = "knowledge_summary_jobs"
+    collection_id: Mapped[UUID] = mapped_column(ForeignKey("knowledge_collections.id"))
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    input_revision: Mapped[int]
+    input_text: Mapped[str]
+    input_title: Mapped[str]
+    output_format: Mapped[str] = mapped_column(default="text")
+    provider_info: Mapped[dict] = mapped_column(JSONB)
+    state: Mapped[str] = mapped_column(default="queued", index=True)
+    lease_token: Mapped[str | None]
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None]
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeApiKey(Entity, Scoped, Base):
+    __tablename__ = "knowledge_api_keys"
+    name: Mapped[str]
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    prefix: Mapped[str]
+    department_scopes: Mapped[list] = mapped_column(JSONB)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(default=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 if not DATABASE_URL.startswith("postgresql"):
     raise RuntimeError(
         "DATABASE_URL must point to PostgreSQL. Configure .env or run scripts/dev.py setup."

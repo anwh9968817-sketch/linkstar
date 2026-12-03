@@ -10,6 +10,9 @@ x-api: &api
     DATABASE_PASSWORD_FILE: /run/linkstar/secrets/db-password
     SESSION_SECRET_FILE: /run/linkstar/secrets/session
     CONNECTOR_KEY_FILE: /run/linkstar/secrets/connector
+    FEISHU_CREDENTIAL_FILE: /run/linkstar/secrets/feishu.json
+    KNOWLEDGE_MODEL_FILE: /run/linkstar/secrets/knowledge-model.json
+    WEKNORA_CREDENTIAL_FILE: /run/linkstar/secrets/weknora.json
     DATA_ROOT: /var/lib/linkstar/files
     MODEL_PROVIDER: demo
     ALLOW_EXTERNAL_MODEL: "false"

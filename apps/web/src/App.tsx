@@ -74,6 +74,10 @@ import {
 import OfficeScene from "./OfficeScene";
 import BusinessOverview from "./features/overview/BusinessOverview";
 import PluginCenter, { type PluginPage } from "./features/plugins/PluginCenter";
+import KnowledgeCenter from "./features/knowledge/KnowledgeCenter";
+import WeKnoraWorkspace, {
+  KnowledgeWorkbench,
+} from "./features/knowledge/WeKnoraWorkspace";
 
 function useResource<T>(
   path: string,
@@ -446,6 +450,25 @@ export default function App() {
       setCsrf("");
     }
   }
+  if (location.pathname === "/knowledge-legacy") {
+    return (
+      <KnowledgeCenter
+        canManage={auth.membership.role === "owner"}
+        login={auth.user.login}
+        onLogout={logout}
+      />
+    );
+  }
+  if (["/knowledge", "/knowledge-center"].includes(location.pathname)) {
+    return (
+      <WeKnoraWorkspace
+        canManage={auth.membership.role === "owner"}
+        login={auth.user.login}
+        onLogout={logout}
+        scopes={auth.membership.department_scopes}
+      />
+    );
+  }
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -493,9 +516,9 @@ export default function App() {
             </NavLink>
           ))}
           <span className="nav-heading">团队与资源</span>
-          <NavLink to="/knowledge">
+          <NavLink to="/knowledge-center">
             <BookOpen size={18} />
-            知识与素材
+            产品知识库
           </NavLink>
           <NavLink to="/training">
             <GraduationCap size={18} />
@@ -611,7 +634,10 @@ export default function App() {
               path="/employees/:id"
               element={<EmployeePage snapshot={office.data} />}
             />
-            <Route path="/knowledge" element={<Knowledge />} />
+            <Route
+              path="/knowledge"
+              element={<Navigate to="/knowledge-center" replace />}
+            />
             <Route path="/settings" element={<SettingsPage />} />
             <Route
               path="/plugins"
@@ -2165,7 +2191,7 @@ function Workbench({ generation }: { generation: number }) {
       <PageHeading
         eyebrow="BUSINESS WORKBENCH"
         title={`${departmentLabel[department] || ""}，从工作到成果。`}
-        description="当前展示合成资料与演示任务；用户文件分析和业务编辑在 M2 开放。"
+        description="产品知识查询使用已发布的正式资料；下方任务与业务数据仍为演示。"
       >
         <Link
           className="primary"
@@ -2175,6 +2201,7 @@ function Workbench({ generation }: { generation: number }) {
           发起任务
         </Link>
       </PageHeading>
+      <KnowledgeWorkbench key={department} department={department} />
       <section className="panel">
         <div className="section-heading panel-heading">
           <h2>部门任务与成果</h2>
@@ -2228,68 +2255,6 @@ function Workbench({ generation }: { generation: number }) {
               ))}
             </div>
           </>
-        )}
-      </section>
-    </>
-  );
-}
-
-function Knowledge() {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [file, setFile] = useState<{
-    id: string;
-    original_name: string;
-  } | null>(null);
-  async function upload(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setPending(true);
-    setError("");
-    try {
-      const form = new FormData(e.currentTarget);
-      setFile(await api("/files", { method: "POST", body: form }));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setPending(false);
-    }
-  }
-  return (
-    <>
-      <PageHeading
-        eyebrow="YOUR TEAM'S LIBRARY"
-        title="把资料，变成共同的上下文。"
-        description="M1 支持受控文本文件保存与下载；知识提取、检索和任务引用将在 M2 开放。"
-      />
-      <section className="panel upload-panel">
-        <BookOpen size={30} />
-        <h2>保存一份本地资料</h2>
-        <p>
-          UTF-8 TXT、Markdown、CSV、JSON，最大
-          5MB。上传后不会自动运行、抓取链接或发送给模型。
-        </p>
-        {error && <ErrorBox message={error} />}
-        <form onSubmit={upload}>
-          <label>
-            选择资料
-            <input
-              name="file"
-              type="file"
-              accept=".txt,.md,.csv,.json"
-              required
-            />
-          </label>
-          <button disabled={pending} className="primary">
-            <Plus size={16} />
-            保存到本地
-          </button>
-        </form>
-        {file && (
-          <div className="upload-success">
-            <Check size={17} />
-            已保存：{file.original_name}
-            <a href={`/api/v1/files/${file.id}/download`}>下载文件</a>
-          </div>
         )}
       </section>
     </>

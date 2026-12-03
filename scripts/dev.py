@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -117,7 +118,12 @@ def up():
             "8000",
         ],
         [sys.executable, "-m", "app.worker"],
-        ["npm.cmd" if os.name == "nt" else "npm", "run", "dev"],
+        [
+            shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            or str(LOCAL / "tools" / "npm.cmd"),
+            "run",
+            "dev",
+        ],
     ]
     children = []
     try:

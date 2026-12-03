@@ -5,6 +5,10 @@ dist/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
+*.db
+*.sqlite
+*.sqlite3
 .env
 .env.*
 !.env.example

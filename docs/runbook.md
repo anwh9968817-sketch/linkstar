@@ -53,6 +53,10 @@ Compose 备份需使用匹配数据库版本的 pg_dump 客户端或在 db 容�
 
 ## 恢复
 
+知识模块额外需要安全迁移 `FEISHU_CREDENTIAL_FILE` 与 `KNOWLEDGE_MODEL_FILE` 指向的 JSON，默认是 `.local/secrets/feishu.json` 和 `.local/secrets/knowledge-model.json`。它们包含密钥，不包含在 backup.py 产物中。恢复原数据库保留企业 org_id；新建企业时需显式重新绑定凭据，不能静默套用旧企业配置。Windows secret 文件本身需明确授予运行账号读取权限，不能只修改父目录 ACL。服务器使用受限文件或 secret 管理器，不使用前端环境变量。
+
+Compose 的 API/worker 已引用 `/run/linkstar/secrets/feishu.json` 和 `/run/linkstar/secrets/knowledge-model.json`。先按服务器的安全运维方式将文件放入 `secrets` 卷对应路径，再启动两类进程；不要把真实文件 COPY 进镜像。未配置时知识整理显示未就绪，不影响办公室演示。当前没有 Docker，卷注入及容器运行未验证。
+
 先建立一个单独的空数据库，名字必须以 `_restore` 结尾，另选空文件目录。目标 URL 禁止带密码，脚本使用 PGPASSWORD（若已设置）或当前配置的数据库密码。脚本拒绝覆盖含表的目标数据库和非空文件目录。
 
 ```powershell
@@ -65,7 +69,12 @@ Compose 备份需使用匹配数据库版本的 pg_dump 客户端或在 db 容�
 
 ## 诊断与接力
 
+知识库升级到 0005 前仍须停写备份并同时重启 API/worker。新入口 `/knowledge-center` 沿用现有登录。知识服务间调用密钥在界面「API 接入」按部门与有效期创建，明文仅本次返回，应存调用方的服务端 secret；数据库备份包含哈希和授权状态，不含明文。撤销立即阻止后续查询；停用创建者或移除其负责人身份也会失效。token HMAC 使用 `SESSION_SECRET_FILE`，恢复时保留该 secret 才能继续验证已有密钥；有意更换时应重新建立会话与调用密钥。
+
+实际原文编辑在飞书云文档进行，保存后回知识库重新同步，再重建并审核规范草稿。重建会替换当前已保存草稿，发布版本保留；媒体内容仍需在飞书检查。后台 AI 整理完成仅更新草稿，不自动确认来源/发布。当前 C316 pending，正式检索为空是预期状态，不应为验证检索而绕过审核。
+
 - `/api/v1/health/live` 检查 API 存活；`health/ready` 检查数据库、secret 与 worker 心跳。
 - 设置页面显示执行服务和审计记录；当前仅 owner/admin 可查看。
 - worker 崩溃后未完成作业租约到期可重领，已提交检查点和成果保留。
+- 知识模型整理与演示任务恢复语义不同：整理运行中断或租约到期转失败，不自动再次调用付费模型。先核对服务端状态和供应商记录，再决定是否重试；错误仅展示脱敏码。整理成功后编辑器需重新加载草稿，避免覆盖未保存文字。
 - 切换模型前更新 HANDOFF.md。当前所有源文件尚未提交；迁移设备时也要传递未提交文件和必要本地资料。

@@ -72,6 +72,383 @@ export interface paths {
     patch: operations["update_api_v1_plugins__plugin_id__patch"];
     trace?: never;
   };
+  "/api/v1/knowledge/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search */
+    get: operations["search_api_v1_knowledge_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Library */
+    get: operations["library_api_v1_knowledge_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/documents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Register */
+    post: operations["register_api_v1_knowledge_documents_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/documents/{document_id}/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sync */
+    post: operations["sync_api_v1_knowledge_documents__document_id__sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/documents/{document_id}/toggle": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Toggle */
+    post: operations["toggle_api_v1_knowledge_documents__document_id__toggle_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/versions/{version_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview */
+    get: operations["preview_api_v1_knowledge_versions__version_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/versions/{version_id}/review": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Review */
+    post: operations["review_api_v1_knowledge_versions__version_id__review_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Collections */
+    get: operations["collections_api_v1_knowledge_collections_get"];
+    put?: never;
+    /** Create */
+    post: operations["create_api_v1_knowledge_collections_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search */
+    get: operations["search_api_v1_knowledge_collections_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/{collection_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Detail */
+    get: operations["detail_api_v1_knowledge_collections__collection_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit */
+    patch: operations["edit_api_v1_knowledge_collections__collection_id__patch"];
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/{collection_id}/standard": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit Standard */
+    patch: operations["edit_standard_api_v1_knowledge_collections__collection_id__standard_patch"];
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/{collection_id}/assemble": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Assemble */
+    post: operations["assemble_api_v1_knowledge_collections__collection_id__assemble_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/{collection_id}/publish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Publish */
+    post: operations["publish_api_v1_knowledge_collections__collection_id__publish_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/{collection_id}/unpublish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Unpublish */
+    post: operations["unpublish_api_v1_knowledge_collections__collection_id__unpublish_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/collections/{collection_id}/summarize": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Summarize */
+    post: operations["summarize_api_v1_knowledge_collections__collection_id__summarize_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/api-keys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Keys */
+    get: operations["keys_api_v1_knowledge_api_keys_get"];
+    put?: never;
+    /** Create Key */
+    post: operations["create_key_api_v1_knowledge_api_keys_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/api-keys/{key_id}/revoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revoke */
+    post: operations["revoke_api_v1_knowledge_api_keys__key_id__revoke_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/external/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** External Search */
+    get: operations["external_search_api_v1_knowledge_external_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/external/products/{product_key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** External Product */
+    get: operations["external_product_api_v1_knowledge_external_products__product_key__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/provider": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Provider */
+    get: operations["provider_api_v1_knowledge_provider_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/weknora/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Search */
+    post: operations["search_api_v1_knowledge_weknora_search_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/knowledge/external/weknora/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** External Search */
+    post: operations["external_search_api_v1_knowledge_external_weknora_search_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/health/live": {
     parameters: {
       query?: never;
@@ -616,6 +993,13 @@ export interface components {
       /** Files */
       files: components["schemas"]["FileView"][];
     };
+    /** AssembleRequest */
+    AssembleRequest: {
+      /** Expected Revision */
+      expected_revision: number;
+      /** Source Version Ids */
+      source_version_ids: string[];
+    };
     /** AuthView */
     AuthView: {
       /** User */
@@ -885,6 +1269,95 @@ export interface components {
       /** Operating Profit */
       operating_profit: string | null;
     };
+    /** CollectionHit */
+    CollectionHit: {
+      /**
+       * Collection Id
+       * Format: uuid
+       */
+      collection_id: string;
+      /**
+       * Publication Id
+       * Format: uuid
+       */
+      publication_id: string;
+      /** Version */
+      version: number;
+      /** Title */
+      title: string;
+      /** Product Key */
+      product_key: string;
+      /** Text */
+      text: string;
+      /** Source Refs */
+      source_refs: {
+        [key: string]: unknown;
+      }[];
+    };
+    /** CollectionResults */
+    CollectionResults: {
+      /** Items */
+      items: components["schemas"]["CollectionHit"][];
+      /**
+       * Mode
+       * @default published_keyword_search
+       * @constant
+       */
+      mode: "published_keyword_search";
+    };
+    /** CollectionView */
+    CollectionView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Product Key */
+      product_key: string;
+      draft_content: components["schemas"]["ProductContent"] | null;
+      /** Revision */
+      revision: number;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Can Manage */
+      can_manage: boolean;
+      /** Draft Text */
+      draft_text: string | null;
+      /** Source Refs */
+      source_refs:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
+      publication: components["schemas"]["PublicationView"] | null;
+      /** Publication Available */
+      publication_available: boolean;
+      latest_summary: components["schemas"]["SummaryJobView"] | null;
+    };
+    /** CollectionsView */
+    CollectionsView: {
+      /** Can Manage */
+      can_manage: boolean;
+      /** Items */
+      items: components["schemas"]["CollectionView"][];
+      /** Model Ready */
+      model_ready: boolean;
+      /** Model Name */
+      model_name: string | null;
+    };
+    /** CreatedKey */
+    CreatedKey: {
+      key: components["schemas"]["KeyView"];
+      /** Token */
+      token: string;
+    };
     /** DecisionRequest */
     DecisionRequest: {
       /** Expected Revision */
@@ -916,6 +1389,63 @@ export interface components {
       /** Color */
       color: string;
     };
+    /** DocumentView */
+    DocumentView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Source Url */
+      source_url: string;
+      /** Product Key */
+      product_key: string;
+      /** Title */
+      title: string;
+      /** Enabled */
+      enabled: boolean;
+      /** Last Synced At */
+      last_synced_at: string | null;
+      /** Last Error */
+      last_error: string | null;
+      /** Versions */
+      versions: components["schemas"]["VersionView"][];
+      latest_job: components["schemas"]["JobView"] | null;
+    };
+    /** EditCollection */
+    EditCollection: {
+      /** Name */
+      name: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Product Key
+       * @default
+       */
+      product_key: string;
+      /** Expected Revision */
+      expected_revision: number;
+      /** Draft Text */
+      draft_text: string;
+    };
+    /** Evidence */
+    Evidence: {
+      /** Knowledge Base Id */
+      knowledge_base_id: string;
+      /** Knowledge Id */
+      knowledge_id: string;
+      /** Chunk Id */
+      chunk_id: string;
+      /** Title */
+      title: string;
+      /** Text */
+      text: string;
+      /** Score */
+      score: number;
+    };
     /** ExecutionPlan */
     ExecutionPlan: {
       /**
@@ -943,6 +1473,16 @@ export interface components {
        * @default false
        */
       legacy_adopted: boolean;
+    };
+    /** ExternalResults */
+    ExternalResults: {
+      /** Items */
+      items: components["schemas"]["PublicationView"][];
+      /**
+       * Mode
+       * @default published_product_knowledge
+       */
+      mode: string;
     };
     /** FileView */
     FileView: {
@@ -977,6 +1517,84 @@ export interface components {
       input: {
         [key: string]: unknown;
       };
+    };
+    /** JobView */
+    JobView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** State */
+      state: string;
+      /** Attempts */
+      attempts: number;
+      /** Error Code */
+      error_code: string | null;
+      /** Version Id */
+      version_id: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** KeyView */
+    KeyView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Prefix */
+      prefix: string;
+      /** Department Scopes */
+      department_scopes: ("content" | "bd" | "selection" | "ads")[];
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Revoked */
+      revoked: boolean;
+      /** Last Used At */
+      last_used_at: string | null;
+    };
+    /** KnowledgePack */
+    KnowledgePack: {
+      /**
+       * Provider
+       * @default weknora
+       */
+      provider: string;
+      /**
+       * Department
+       * @enum {string}
+       */
+      department: "content" | "bd" | "selection" | "ads";
+      /** Query */
+      query: string;
+      /** Items */
+      items: components["schemas"]["Evidence"][];
+    };
+    /** KnowledgeQuery */
+    KnowledgeQuery: {
+      /** Query */
+      query: string;
+      /**
+       * Department
+       * @enum {string}
+       */
+      department: "content" | "bd" | "selection" | "ads";
+    };
+    /** LibraryView */
+    LibraryView: {
+      /** Configured */
+      configured: boolean;
+      /** Items */
+      items: components["schemas"]["DocumentView"][];
     };
     /** LoginRequest */
     LoginRequest: {
@@ -1022,6 +1640,33 @@ export interface components {
        * @default false
        */
       external_access: boolean;
+    };
+    /** NewCollection */
+    NewCollection: {
+      /** Name */
+      name: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Product Key
+       * @default
+       */
+      product_key: string;
+    };
+    /** NewKey */
+    NewKey: {
+      /** Name */
+      name: string;
+      /** Departments */
+      departments: ("content" | "bd" | "selection" | "ads")[];
+      /**
+       * Expires Days
+       * @default 90
+       */
+      expires_days: number;
     };
     /** OfficeSnapshot */
     OfficeSnapshot: {
@@ -1094,6 +1739,143 @@ export interface components {
        */
       status: "demo_only";
     };
+    /** PreviewView */
+    PreviewView: {
+      version: components["schemas"]["VersionView"];
+      /** Title */
+      title: string;
+      /** Source Url */
+      source_url: string;
+      /** Text */
+      text: string;
+      /** Blocks */
+      blocks: {
+        [key: string]: unknown;
+      }[];
+      /** Unsupported */
+      unsupported: {
+        [key: string]: unknown;
+      }[];
+    };
+    /** ProductArticle */
+    ProductArticle: {
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * Kind
+       * @default guide
+       * @enum {string}
+       */
+      kind: "guide" | "faq" | "notes";
+      /** Body */
+      body: string;
+    };
+    /** ProductAttribute */
+    ProductAttribute: {
+      /** Name */
+      name: string;
+      /** Value */
+      value: string;
+      /**
+       * Unit
+       * @default
+       */
+      unit: string;
+      /**
+       * Condition
+       * @default
+       */
+      condition: string;
+      /**
+       * Evidence
+       * @default
+       */
+      evidence: string;
+    };
+    /** ProductContent */
+    ProductContent: {
+      /**
+       * Schema Version
+       * @default product.v1
+       * @constant
+       */
+      schema_version: "product.v1";
+      /**
+       * Overview
+       * @default
+       */
+      overview: string;
+      /** Attributes */
+      attributes?: components["schemas"]["ProductAttribute"][];
+      /** Documents */
+      documents?: components["schemas"]["ProductArticle"][];
+    };
+    /** ProviderView */
+    ProviderView: {
+      /** Provider */
+      provider: string;
+      /** Configured */
+      configured: boolean;
+      /** Management Url */
+      management_url?: string | null;
+    };
+    /** PublicationView */
+    PublicationView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Version */
+      version: number;
+      /** Title */
+      title: string;
+      /** Product Key */
+      product_key: string;
+      content: components["schemas"]["ProductContent"] | null;
+      /** Text */
+      text: string;
+      /** Source Refs */
+      source_refs: {
+        [key: string]: unknown;
+      }[];
+      /** Departments */
+      departments: ("content" | "bd" | "selection" | "ads")[];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** PublishRequest */
+    PublishRequest: {
+      /** Expected Revision */
+      expected_revision: number;
+      /** Departments */
+      departments: ("content" | "bd" | "selection" | "ads")[];
+    };
+    /** RegisterDocument */
+    RegisterDocument: {
+      /** Source Url */
+      source_url: string;
+      /** Product Key */
+      product_key: string;
+    };
+    /** ReviewVersion */
+    ReviewVersion: {
+      /**
+       * Expected State
+       * @enum {string}
+       */
+      expected_state: "pending" | "approved" | "retired";
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "approved" | "retired";
+    };
     /** RevisionRequest */
     RevisionRequest: {
       /** Expected Revision */
@@ -1116,6 +1898,89 @@ export interface components {
       error: {
         [key: string]: unknown;
       } | null;
+    };
+    /** SearchHit */
+    SearchHit: {
+      /** Title */
+      title: string;
+      /** Product Key */
+      product_key: string;
+      /**
+       * Version Id
+       * Format: uuid
+       */
+      version_id: string;
+      /** Sha256 */
+      sha256: string;
+      /** Source Url */
+      source_url: string;
+      /** Source Ref */
+      source_ref: string;
+      /** Text */
+      text: string;
+    };
+    /** SearchView */
+    SearchView: {
+      /** Items */
+      items: components["schemas"]["SearchHit"][];
+      /**
+       * Mode
+       * @default approved_keyword_search
+       * @constant
+       */
+      mode: "approved_keyword_search";
+    };
+    /** StandardEdit */
+    StandardEdit: {
+      /** Name */
+      name: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Product Key
+       * @default
+       */
+      product_key: string;
+      /** Expected Revision */
+      expected_revision: number;
+      content: components["schemas"]["ProductContent"];
+    };
+    /** SummaryJobView */
+    SummaryJobView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** State */
+      state: string;
+      /** Error Code */
+      error_code: string | null;
+      /** Model */
+      model: string;
+      /** Usage */
+      usage: {
+        [key: string]: unknown;
+      };
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** SummaryRequest */
+    SummaryRequest: {
+      /** Expected Revision */
+      expected_revision: number;
+      /**
+       * Output Format
+       * @default text
+       * @enum {string}
+       */
+      output_format: "text" | "product";
     };
     /** TaskCreate */
     TaskCreate: {
@@ -1229,6 +2094,31 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /** VersionView */
+    VersionView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Source Revision */
+      source_revision: number;
+      /** Sha256 */
+      sha256: string;
+      /** State */
+      state: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Reviewed At */
+      reviewed_at: string | null;
+      /** Characters */
+      characters: number;
+      /** Unsupported Count */
+      unsupported_count: number;
     };
   };
   responses: never;
@@ -1353,6 +2243,781 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PluginView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_api_v1_knowledge_search_get: {
+    parameters: {
+      query: {
+        q: string;
+        product_key?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SearchView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  library_api_v1_knowledge_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LibraryView"];
+        };
+      };
+    };
+  };
+  register_api_v1_knowledge_documents_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RegisterDocument"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sync_api_v1_knowledge_documents__document_id__sync_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  toggle_api_v1_knowledge_documents__document_id__toggle_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_api_v1_knowledge_versions__version_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        version_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PreviewView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  review_api_v1_knowledge_versions__version_id__review_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        version_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReviewVersion"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VersionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  collections_api_v1_knowledge_collections_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionsView"];
+        };
+      };
+    };
+  };
+  create_api_v1_knowledge_collections_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewCollection"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_api_v1_knowledge_collections_search_get: {
+    parameters: {
+      query: {
+        q: string;
+        department?: ("content" | "bd" | "selection" | "ads") | null;
+        product_key?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionResults"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  detail_api_v1_knowledge_collections__collection_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  edit_api_v1_knowledge_collections__collection_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EditCollection"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  edit_standard_api_v1_knowledge_collections__collection_id__standard_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StandardEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  assemble_api_v1_knowledge_collections__collection_id__assemble_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssembleRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  publish_api_v1_knowledge_collections__collection_id__publish_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PublishRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unpublish_api_v1_knowledge_collections__collection_id__unpublish_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RevisionRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  summarize_api_v1_knowledge_collections__collection_id__summarize_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SummaryRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectionView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  keys_api_v1_knowledge_api_keys_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KeyView"][];
+        };
+      };
+    };
+  };
+  create_key_api_v1_knowledge_api_keys_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewKey"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedKey"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revoke_api_v1_knowledge_api_keys__key_id__revoke_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KeyView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  external_search_api_v1_knowledge_external_search_get: {
+    parameters: {
+      query: {
+        q: string;
+        department?: ("content" | "bd" | "selection" | "ads") | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExternalResults"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  external_product_api_v1_knowledge_external_products__product_key__get: {
+    parameters: {
+      query?: {
+        department?: ("content" | "bd" | "selection" | "ads") | null;
+      };
+      header?: never;
+      path: {
+        product_key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExternalResults"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  provider_api_v1_knowledge_provider_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderView"];
+        };
+      };
+    };
+  };
+  search_api_v1_knowledge_weknora_search_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgeQuery"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgePack"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  external_search_api_v1_knowledge_external_weknora_search_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgeQuery"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgePack"];
         };
       };
       /** @description Validation Error */

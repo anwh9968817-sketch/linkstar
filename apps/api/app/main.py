@@ -68,6 +68,10 @@ from .settings import DEVELOPMENT, session_secret
 from .storage import file_path, save_file
 from .business import router as business_router
 from .plugins.api import router as plugins_router
+from .knowledge import router as knowledge_router
+from .knowledge_collections import router as collections_router
+from .knowledge_api import router as knowledge_api_router
+from .weknora import router as weknora_router
 
 app = FastAPI(
     title="LinkStar AI Office",
@@ -77,6 +81,10 @@ app = FastAPI(
 )
 app.include_router(business_router)
 app.include_router(plugins_router)
+app.include_router(knowledge_router)
+app.include_router(collections_router)
+app.include_router(knowledge_api_router)
+app.include_router(weknora_router)
 
 
 @app.middleware("http")
@@ -170,6 +178,9 @@ def auth_login(
         path="/api",
     )
     audit(db, identity, "auth.login", identity.user.id, request.state.request_id)
+    # Persist the new session before its cookie can be used by the next request.
+    # Request-scoped yield dependencies may finalize after the response is sent.
+    db.commit()
     return identity_view(identity)
 
 
